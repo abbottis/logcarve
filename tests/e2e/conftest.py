@@ -25,4 +25,8 @@ def browser_type_launch_args():
     # records BLOCKED with the actual error and the coordinator runs
     # the exact maintained command below outside that sandbox:
     #   uv run --locked pytest tests/e2e -q
-    return {"chromium_sandbox": True, "timeout": 15000}
+    # Full Chromium (channel="chromium", new headless mode) instead of
+    # the headless shell: the suite depends on real-browser behavior
+    # (webfont checks, init-script storage, JS login flow) where the
+    # shell build observably diverges. The OS sandbox stays engaged.
+    return {"chromium_sandbox": True, "timeout": 15000, "channel": "chromium"}
