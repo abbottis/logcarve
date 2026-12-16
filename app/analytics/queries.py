@@ -1080,6 +1080,46 @@ def scoped_path_count(
     )
 
 
+def related_error_candidates(
+    conn: sqlite3.Connection,
+    *,
+    site_id: str,
+    ts_utc: str,
+    window_s: int = 60,
+    limit: int = 20,
+) -> list[dict[str, str]]:
+    """Error entries near one request instant: candidates, never causation.
+
+    Same site, ``ts_utc`` within ±``window_s`` seconds, oldest first,
+    bounded to ``limit`` rows. Callers display the window explicitly;
+    an empty list means "no entries in window", never "no error".
+    Unparsable instants or non-positive windows yield no candidates
+    instead of raising.
+    """
+    from datetime import datetime, timedelta
+
+    if window_s <= 0 or limit <= 0:
+        return []
+    try:
+        moment = datetime.fromisoformat(str(ts_utc))
+    except (ValueError, TypeError):
+        return []
+    if moment.tzinfo is None:
+        return []
+    try:
+        lower = (moment - timedelta(seconds=window_s)).isoformat()
+        upper = (moment + timedelta(seconds=window_s)).isoformat()
+    except OverflowError:
+        return []
+    rows = conn.execute(
+        "SELECT ts_utc, level, message FROM error_events"
+        " WHERE site_id = ? AND ts_utc >= ? AND ts_utc <= ?"
+        " ORDER BY ts_utc ASC, id ASC LIMIT ?",
+        (site_id, lower, upper, limit),
+    ).fetchall()
+    return [{"ts_utc": row[0], "level": row[1], "message": row[2]} for row in rows]
+
+
 #: Allowlisted explorer orders: each contract sort literal maps to ONE
 #: fixed ORDER BY fragment. Filters/site/source/time/matchers apply in
 #: WHERE before sorting; limits/offsets apply after. No client input is

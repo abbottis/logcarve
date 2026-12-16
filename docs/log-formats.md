@@ -155,3 +155,24 @@ Timing extensions are later work: Nginx seconds → milliseconds; Apache `%D` mi
   independently expected values. No error-log compatibility claim
   is made by this slice (error correlation follows as the next
   slice).
+
+## P2b error-log envelope (2026-12-16, JF-05)
+
+- Narrow JSONL envelope, one object per line, imported with
+  `import-errors --source-id ID --site-id SITE --root ROOT
+  --path REL`: `{"ts": "<strict ISO-8601>", "level":
+  "debug|info|warn|warning|error|critical", "message": "<1..4000
+  chars>"}`. This is not a native Nginx/Apache/Caddy/Traefik
+  error-log grammar — those need their own fixture suites before
+  any claim. Unknown keys are ignored, never stored.
+- Messages are control-stripped and secret-masked at parse time,
+  bounded to 4000 chars (`oversized_field`); structural problems
+  reuse `malformed_line`/`invalid_time` with withheld diagnostics.
+  Entries pair with an existing access source of the same site
+  (mismatch fails before any write) and replay idempotently; the
+  Requests explorer shows same-site entries within ±60 s of a 5xx
+  request as candidates (never causation), admin-UI-only.
+- Error messages never reach the external API, exports, model
+  tools or error responses; per-site retention deletes them with
+  the same cutoff as access rows. Fixture:
+  `tests/fixtures/json/errors.jsonl`.

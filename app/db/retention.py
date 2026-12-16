@@ -68,4 +68,18 @@ def apply_retention_for_site(
     cursor = conn.execute(
         "DELETE FROM requests WHERE site_id = ? AND ts_utc < ?", (site_id, cutoff)
     )
-    return cursor.rowcount if cursor.rowcount is not None else 0
+    deleted = cursor.rowcount if cursor.rowcount is not None else 0
+    # Error entries are owned imported data too: per-site retention
+    # clears them with the same cutoff. The table exists from schema
+    # 11 on; older stores simply have nothing to clear.
+    tables = {
+        row[0]
+        for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+    }
+    if "error_events" in tables:
+        cursor = conn.execute(
+            "DELETE FROM error_events WHERE site_id = ? AND ts_utc < ?",
+            (site_id, cutoff),
+        )
+        deleted += cursor.rowcount if cursor.rowcount is not None else 0
+    return deleted

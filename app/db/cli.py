@@ -751,6 +751,35 @@ def _apply_retention_all(
     return total, per_site
 
 
+def cmd_import_errors(args: argparse.Namespace) -> int:
+    from app.db import error_importer
+    from app.db.repositories import SourceBindingError
+
+    try:
+        result = error_importer.run_error_import(
+            Path(args.db),
+            allowed_root=Path(args.root),
+            relative_path=args.path,
+            site_id=args.site_id,
+            source_id=args.source_id,
+        )
+    except SourceBindingError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(
+        json.dumps(
+            {
+                "status": result.status,
+                "lines_total": result.lines_total,
+                "lines_accepted": result.lines_accepted,
+                "lines_rejected": result.lines_rejected,
+                "records_inserted": result.records_inserted,
+            }
+        )
+    )
+    return 0
+
+
 def cmd_retention(args: argparse.Namespace) -> int:
     migrate(Path(args.db))
     conn = connect(Path(args.db))
@@ -982,6 +1011,18 @@ def build_parser() -> argparse.ArgumentParser:
     retention = sub.add_parser("retention", help="Delete owned events older than N days (UTC)")
     retention.add_argument("--days", type=int, default=30)
     retention.set_defaults(func=cmd_retention)
+
+    import_errors = sub.add_parser(
+        "import-errors",
+        help="Import an optional JSONL error envelope paired with an access source",
+    )
+    import_errors.add_argument("--source-id", required=True)
+    import_errors.add_argument("--site-id", default="default")
+    import_errors.add_argument("--root", required=True, help="Approved source root directory")
+    import_errors.add_argument(
+        "--path", required=True, help="Relative path inside the approved root"
+    )
+    import_errors.set_defaults(func=cmd_import_errors)
 
     backup = sub.add_parser("backup", help="Consistent online backup with 0600 permissions")
     backup.add_argument("--dest-dir", required=True)

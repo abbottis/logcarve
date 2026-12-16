@@ -148,6 +148,8 @@
   "requests.utc_instant": "UTC-Zeitpunkt",
   "requests.local_time": "Angezeigte Zeit",
   "requests.detail_title": "Zeilendetails",
+  "requests.related_errors": "Zugehörige Fehlereinträge",
+  "requests.related_errors_hint": "Kandidaten innerhalb ±{window}s — Korrelation, keine Ursachenbelegung.",
   "table.path": "Pfad",
   "table.method": "Methode",
   "table.requests": "Anfragen",

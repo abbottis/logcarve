@@ -59,6 +59,13 @@ RANGE_PRESETS = {
 }
 DEFAULT_RANGE = "7d"
 
+#: Error-correlation window (P2b): 5xx explorer rows show same-site
+#: error entries within ±60 seconds as candidates. Fixed and documented
+#: so the UI hint always names the true window.
+ERROR_WINDOW_S = 60
+#: Bounded candidate list per row; the query enforces the same cap.
+ERROR_WINDOW_LIMIT = 20
+
 
 def _safe_next(value: str | None) -> str:
     """Allow only absolute in-site paths.
@@ -2067,6 +2074,24 @@ def _requests_context(request: Request, conn, params, ip_search_error: str | Non
                 ),
             }
         )
+    # Related error-log candidates (P2b, admin UI only): 5xx rows gain
+    # same-site entries within ±ERROR_WINDOW_S seconds. Messages never
+    # reach the API, exports or model tools; the template labels them
+    # candidates and names the window explicitly.
+    for row in rows:
+        row["related_errors"] = []
+        try:
+            is_server_error = int(row["status"]) >= 500
+        except (TypeError, ValueError):
+            is_server_error = False
+        if is_server_error:
+            row["related_errors"] = queries.related_error_candidates(
+                conn,
+                site_id=site,
+                ts_utc=row["ts_utc"],
+                window_s=ERROR_WINDOW_S,
+                limit=ERROR_WINDOW_LIMIT,
+            )
     # Full-result download links preserve the applied window, every
     # matcher, the explorer sort and the display timezone; the reviewed
     # session export streams pseudonyms only in every IP mode.

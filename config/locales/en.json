@@ -148,6 +148,8 @@
   "requests.utc_instant": "UTC instant",
   "requests.local_time": "Shown time",
   "requests.detail_title": "Row details",
+  "requests.related_errors": "Related error entries",
+  "requests.related_errors_hint": "Candidates within ±{window}s — correlation, not causation.",
   "table.path": "Path",
   "table.method": "Method",
   "table.requests": "Requests",

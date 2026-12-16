@@ -148,6 +148,8 @@
   "requests.utc_instant": "UTC 时刻",
   "requests.local_time": "显示时间",
   "requests.detail_title": "行详情",
+  "requests.related_errors": "相关错误条目",
+  "requests.related_errors_hint": "±{window} 秒内的候选项——仅为相关性，非因果关系。",
   "table.path": "路径",
   "table.method": "方法",
   "table.requests": "请求",

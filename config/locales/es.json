@@ -148,6 +148,8 @@
   "requests.utc_instant": "Instante UTC",
   "requests.local_time": "Hora mostrada",
   "requests.detail_title": "Detalles de la fila",
+  "requests.related_errors": "Entradas de error relacionadas",
+  "requests.related_errors_hint": "Candidatos dentro de ±{window}s — correlación, no causalidad.",
   "table.path": "Ruta",
   "table.method": "Método",
   "table.requests": "Solicitudes",
