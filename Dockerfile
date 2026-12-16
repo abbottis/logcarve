@@ -64,8 +64,11 @@ RUN test -f ./app/web/static/vendor/PROVENANCE.md \
     && test -f ./app/web/static/icons/LUCIDE-ISC.txt \
     && test -f ./app/web/static/fonts/INTER-OFL.txt \
     && test -f ./app/web/static/fonts/JETBRAINS-MONO-OFL.txt \
+    && test -f ./app/web/static/fonts/inter-latin-wght-normal.woff2 \
+    && test -f ./app/web/static/fonts/jetbrains-mono-latin-wght-normal.woff2 \
     && test -f ./app/web/static/vendor/js/htmx.min.js \
     && test -f ./app/web/static/vendor/js/chart.umd.min.js \
+    && test -f ./app/web/static/js/theme.js \
     && test -f ./app/web/static/app.css
 
 USER 10001
