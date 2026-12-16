@@ -2461,6 +2461,13 @@ def _sources_context(request: Request, conn, form_error: str | None = None):
                 "retention_days": settings["retention_days"],
                 "sitemap_enabled": settings["sitemap_enabled"],
                 "sitemap_url": settings["sitemap_url"],
+                "alerts_enabled": settings["alerts_enabled"],
+                "alert_webhook_url": settings["alert_webhook_url"],
+                "alert_webhook_secret": settings["alert_webhook_secret"],
+                "alert_error_rate_pct": settings["alert_error_rate_pct"],
+                "alert_404_count": settings["alert_404_count"],
+                "alert_stale_hours": settings["alert_stale_hours"],
+                "alert_digest_enabled": settings["alert_digest_enabled"],
             }
         )
     return {
@@ -2759,6 +2766,94 @@ async def sitemap_refresh(request: Request):
             truncated=fetched.truncated,
         )
     return _sitemap_page(request, None)
+
+
+def _alerts_page(request: Request, form_error: str | None, status: int = 200):
+    from app.db import alerts as _alert_store
+    from app.db import site_settings as _site_settings
+
+    params, gate = _data_page(request)
+    if gate == "redirect":
+        return _redirect_to_login(request)
+    if gate is not None:
+        return _error_page(request, gate, 400 if gate != "error.unknown_site" else 404)
+    site = params["site"]
+    with read_store(request) as conn:
+        settings = _site_settings.get_all(conn, site)
+        site, sites, site_error = _site_or_error(conn, params)
+        if site_error is not None:
+            return _error_page(
+                request, site_error, 400 if site_error != "error.unknown_site" else 404
+            )
+        open_states = _alert_store.get_states(conn, site)
+        try:
+            context = _base_context(
+                request, params, site, sites, "/alerts", request.app.state.rules
+            )
+        except _InvalidFilter:
+            return _error_page(request, "error.bad_params", 400)
+        context.update(
+            {
+                "states": [
+                    {
+                        "rule_id": rule_id,
+                        "state": entry["state"],
+                        "first_fired_at": entry["first_fired_at"],
+                        "last_fired_at": entry["last_fired_at"],
+                    }
+                    for rule_id, entry in sorted(open_states.items())
+                ],
+                "events": _alert_store.recent_events(conn, site, limit=100),
+                "form_error": form_error,
+                "alerts_configured": settings["alerts_enabled"] == "1"
+                and bool(settings["alert_webhook_url"]),
+            }
+        )
+    return templates.TemplateResponse(request, "pages/alerts.html", context, status_code=status)
+
+
+@router.get("/alerts", response_class=HTMLResponse)
+def alerts_page(request: Request):
+    if _session_or_none(request) is None:
+        return _redirect_to_login(request)
+    return _alerts_page(request, None)
+
+
+@router.post("/alerts/evaluate", response_class=HTMLResponse)
+async def alerts_evaluate(request: Request):
+    """Explicit operator tick: evaluate, advance states, re-render (P5).
+
+    Delivery failures never raise: they are recorded as events and the
+    page re-renders with the new states.
+    """
+    from datetime import UTC as _UTC
+    from datetime import datetime as _datetime
+
+    from app.db import site_settings as _site_settings
+    from app.db.database import writer_transaction
+    from app.notify import coordinator as _coordinator
+
+    session = _session_or_none(request)
+    body, form_status = await _read_bounded_form(request)
+    if form_status == "too_large":
+        return _alerts_page(request, "error.form_too_large", status=413)
+    denied = await _admin_mutation(request, body.get("csrf_token"), session)
+    if denied is not None:
+        return denied
+    assert session is not None
+    params, gate = _data_page(request)
+    if gate == "redirect":
+        return _redirect_to_login(request)
+    if gate is not None:
+        return _error_page(request, gate, 400 if gate != "error.unknown_site" else 404)
+    site = params["site"]
+    with read_store(request) as conn:
+        settings = _site_settings.get_all(conn, site)
+    if settings["alerts_enabled"] != "1":
+        return _alerts_page(request, "alerts.disabled_note", status=400)
+    with writer_transaction(request.app.state.db_path) as conn:
+        _coordinator.run_evaluation(conn, site, request.app.state.rules, now=_datetime.now(_UTC))
+    return _alerts_page(request, None)
 
 
 @router.get("/referrers", response_class=HTMLResponse)
@@ -3447,6 +3542,32 @@ def _validate_site_form(
     if site_settings_store.validate_value("sitemap_url", sitemap_url.strip()) is not None:
         return None, "sites.error_sitemap"
     cleaned["sitemap_url"] = sitemap_url.strip()
+    alerts_enabled = "1" if body.get("alerts_enabled") == "1" else "0"
+    digest_enabled = "1" if body.get("alert_digest_enabled") == "1" else "0"
+    text_fields = (
+        "alert_webhook_url",
+        "alert_webhook_secret",
+        "alert_error_rate_pct",
+        "alert_404_count",
+        "alert_stale_hours",
+    )
+    alert_values: dict[str, str] = {
+        "alerts_enabled": alerts_enabled,
+        "alert_digest_enabled": digest_enabled,
+    }
+    for key in text_fields:
+        value = body.get(key, "")
+        if not isinstance(value, str):
+            return None, "sites.error_alerts"
+        value = value.strip()
+        if site_settings_store.validate_value(key, value) is not None:
+            return None, "sites.error_alerts"
+        alert_values[key] = value
+    if site_settings_store.validate_value("alerts_enabled", alerts_enabled) is not None:
+        return None, "sites.error_alerts"
+    if site_settings_store.validate_value("alert_digest_enabled", digest_enabled) is not None:
+        return None, "sites.error_alerts"
+    cleaned.update(alert_values)
     return cleaned, None
 
 
@@ -3492,6 +3613,13 @@ async def sites_create(request: Request):
                     "retention_days": cleaned["retention_days"],
                     "sitemap_enabled": cleaned["sitemap_enabled"],
                     "sitemap_url": cleaned["sitemap_url"],
+                    "alerts_enabled": cleaned["alerts_enabled"],
+                    "alert_webhook_url": cleaned["alert_webhook_url"],
+                    "alert_webhook_secret": cleaned["alert_webhook_secret"],
+                    "alert_error_rate_pct": cleaned["alert_error_rate_pct"],
+                    "alert_404_count": cleaned["alert_404_count"],
+                    "alert_stale_hours": cleaned["alert_stale_hours"],
+                    "alert_digest_enabled": cleaned["alert_digest_enabled"],
                 },
             )
     except ValueError:
@@ -3536,6 +3664,13 @@ async def site_update(request: Request, site_id: str):
                     "retention_days": cleaned["retention_days"],
                     "sitemap_enabled": cleaned["sitemap_enabled"],
                     "sitemap_url": cleaned["sitemap_url"],
+                    "alerts_enabled": cleaned["alerts_enabled"],
+                    "alert_webhook_url": cleaned["alert_webhook_url"],
+                    "alert_webhook_secret": cleaned["alert_webhook_secret"],
+                    "alert_error_rate_pct": cleaned["alert_error_rate_pct"],
+                    "alert_404_count": cleaned["alert_404_count"],
+                    "alert_stale_hours": cleaned["alert_stale_hours"],
+                    "alert_digest_enabled": cleaned["alert_digest_enabled"],
                 },
             )
     except ValueError:

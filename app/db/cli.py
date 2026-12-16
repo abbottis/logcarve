@@ -856,6 +856,55 @@ def cmd_restore(args: argparse.Namespace) -> int:
     return 0
 
 
+def _default_rules():
+    from pathlib import Path as _Path
+
+    from app.analytics.rules import load_rules
+
+    rules_dir = _Path(__file__).resolve().parent.parent.parent / "config"
+    return (
+        load_rules(rules_dir / "bot_rules.yaml").rules
+        + load_rules(rules_dir / "security_rules.yaml").rules
+    )
+
+
+def cmd_alerts(args: argparse.Namespace) -> int:
+    """Evaluate alert rules and optionally send the digest (P5).
+
+    Operator-invoked tick for cron/systemd plus manual runs: migrates,
+    evaluates each opted-in site (or one site), advances states and
+    delivers signed webhooks. Prints per-site JSON; never raises on
+    delivery failure (failures are recorded as events).
+    """
+    from app.db.database import writer_transaction
+    from app.notify import coordinator
+
+    migrate(Path(args.db))
+    rules = _default_rules()
+    now = datetime.now(UTC)
+    conn = connect(Path(args.db))
+    try:
+        if args.site_id is not None:
+            site_ids = [args.site_id]
+        else:
+            site_ids = [
+                row[0] for row in conn.execute("SELECT id FROM sites ORDER BY id").fetchall()
+            ]
+    finally:
+        conn.close()
+    results = []
+    for site_id in site_ids:
+        with writer_transaction(Path(args.db)) as conn:
+            evaluation = coordinator.run_evaluation(conn, site_id, rules, now=now)
+        digest = None
+        if args.digest:
+            with writer_transaction(Path(args.db)) as conn:
+                digest = coordinator.run_digest(conn, site_id, rules, now=now)
+        results.append({"site_id": site_id, "evaluation": evaluation, "digest": digest})
+    print(json.dumps({"evaluated_at": now.isoformat(), "sites": results}))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="logcarve-import", description="Local administrative log import"
@@ -1061,6 +1110,13 @@ def build_parser() -> argparse.ArgumentParser:
     ai_grant.add_argument("--requests", type=int, required=True)
     ai_grant.add_argument("--usd", type=float, required=True)
     ai_grant.set_defaults(func=cmd_ai_allowance_grant)
+
+    alerts = sub.add_parser(
+        "alerts", help="Evaluate alert rules and optionally send the digest (P5)"
+    )
+    alerts.add_argument("--site-id", default=None, help="Single site, else all sites")
+    alerts.add_argument("--digest", action="store_true", help="Also build and deliver the digest")
+    alerts.set_defaults(func=cmd_alerts)
 
     return parser
 

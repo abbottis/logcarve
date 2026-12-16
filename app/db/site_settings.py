@@ -70,6 +70,31 @@ def _validate_webhook_url(value: str) -> str | None:
     return _validate_http_url(value, https_only=True)
 
 
+def _validate_int_range(minimum: int, maximum: int):
+    def _check(value: str) -> str | None:
+        # Empty means "use the documented default", mirroring
+        # retention_days; evaluation falls back to defaults.
+        if value == "":
+            return None
+        if not re.fullmatch(r"[0-9]{1,7}", value):
+            return f"must be empty or {minimum}-{maximum}"
+        if not minimum <= int(value) <= maximum:
+            return f"must be empty or {minimum}-{maximum}"
+        return None
+
+    return _check
+
+
+def _validate_webhook_secret(value: str) -> str | None:
+    if value == "":
+        return None
+    if not 16 <= len(value) <= 256:
+        return "must be empty or 16-256 characters"
+    if any(ch.isspace() or ord(ch) < 32 for ch in value):
+        return "must not contain whitespace or control characters"
+    return None
+
+
 #: Allowlisted keys with (default, validator). Validators return None
 #: when the value is acceptable, else a short reason string.
 SETTING_DEFS: dict[str, tuple[str, object]] = {
@@ -79,6 +104,11 @@ SETTING_DEFS: dict[str, tuple[str, object]] = {
     "sitemap_url": ("", _validate_sitemap_url),
     "alerts_enabled": ("0", _validate_flag),
     "alert_webhook_url": ("", _validate_webhook_url),
+    "alert_webhook_secret": ("", _validate_webhook_secret),
+    "alert_error_rate_pct": ("5", _validate_int_range(1, 100)),
+    "alert_404_count": ("50", _validate_int_range(1, 1000000)),
+    "alert_stale_hours": ("24", _validate_int_range(1, 720)),
+    "alert_digest_enabled": ("0", _validate_flag),
 }
 
 

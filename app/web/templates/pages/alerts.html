@@ -1,0 +1,58 @@
+{% set active = "alerts" %}
+{% extends "base.html" %}
+{% block title %}{{ t("alerts.title") }} — {{ site }}{% endblock %}
+{% block content %}
+<div class="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+  <h1 class="text-2xl font-semibold">{{ t("alerts.title") }}</h1>
+</div>
+{% if form_error %}
+<p class="alert alert-error mb-4 max-w-3xl text-sm" role="alert">{{ t(form_error) }}</p>
+{% endif %}
+<p class="mb-4 max-w-3xl text-sm text-base-content/70">{{ t("alerts.coverage_note") }}</p>
+<div class="grid gap-6 xl:grid-cols-2">
+  <section class="card bg-base-100 shadow" aria-labelledby="al-states-h">
+    <div class="card-body">
+      <h2 id="al-states-h" class="card-title text-base">{{ t("alerts.states_title") }} ({{ states|length }})</h2>
+      {% if states %}
+      <table class="table table-sm">
+        <caption class="sr-only">{{ t("alerts.states_title") }}</caption>
+        <thead><tr><th scope="col">{{ t("alerts.col_rule") }}</th><th scope="col">{{ t("alerts.col_state") }}</th><th scope="col">{{ t("alerts.col_first") }}</th><th scope="col">{{ t("alerts.col_last") }}</th></tr></thead>
+        <tbody>
+          {% for entry in states %}
+          <tr><td>{{ t("alerts.rule_" + entry.rule_id) }}</td><td>{{ t("alerts.state_" + entry.state) }}</td><td class="tech">{{ entry.first_fired_at }}</td><td class="tech">{{ entry.last_fired_at }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="text-sm text-base-content/70">{{ t("alerts.no_states") }}</p>
+      {% endif %}
+      {% if alerts_configured %}
+      <form method="post" action="/alerts/evaluate?site={{ site }}" class="mt-4">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn btn-primary btn-sm">{{ t("alerts.evaluate_now") }}</button>
+      </form>
+      {% else %}
+      <p class="alert alert-warning mt-4 max-w-3xl text-sm" role="note">{{ t("alerts.disabled_note") }}</p>
+      {% endif %}
+    </div>
+  </section>
+  <section class="card bg-base-100 shadow" aria-labelledby="al-hist-h">
+    <div class="card-body">
+      <h2 id="al-hist-h" class="card-title text-base">{{ t("alerts.history_title") }} ({{ events|length }})</h2>
+      {% if events %}
+      <table class="table table-sm">
+        <caption class="sr-only">{{ t("alerts.history_title") }}</caption>
+        <thead><tr><th scope="col">{{ t("alerts.col_rule") }}</th><th scope="col">{{ t("alerts.col_kind") }}</th><th scope="col">{{ t("alerts.col_at") }}</th></tr></thead>
+        <tbody>
+          {% for event in events %}
+          <tr><td>{{ t("alerts.rule_" + event.rule_id) if event.rule_id != "digest" else t("alerts.rule_digest") }}</td><td>{{ t("alerts.kind_" + event.kind) }}</td><td class="tech">{{ event.at }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="text-sm text-base-content/70">{{ t("alerts.no_events") }}</p>
+      {% endif %}
+    </div>
+  </section>
+</div>
+{% endblock %}

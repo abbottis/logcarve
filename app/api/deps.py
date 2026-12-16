@@ -29,7 +29,7 @@ CSRF_HEADER = "X-CSRF-Token"
 #: or partially applied upgrade) is still not ready. This is a cheap
 #: explicit preflight (version row, table list, two column sets), never
 #: a full integrity scan, and it creates no files.
-SUPPORTED_SCHEMA_VERSION = 13
+SUPPORTED_SCHEMA_VERSION = 14
 _READINESS_TABLES = frozenset(
     {
         "schema_migrations",
@@ -66,10 +66,15 @@ _READINESS_TABLES = frozenset(
         # snapshot reads per request.
         "sitemap_snapshots",
         "sitemap_urls",
+        # Alerting (P5, migration 0014): evaluation and the alerts
+        # API read state/history tables, so a store upgraded only
+        # to 13 stays not ready instead of failing alert reads.
+        "alert_states",
+        "alert_events",
     }
 )
 #: Per-table columns the current query/export paths actually require. A
-#: store that reports migration MAX 13 but misses any of these (a
+#: store that reports migration MAX 14 but misses any of these (a
 #: spoofed MAX row or a partially applied upgrade) is still not ready:
 #: without the check it would report ready and then fail analytic
 #: queries. This stays a cheap explicit read-only schema check (table

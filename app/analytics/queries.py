@@ -1148,6 +1148,64 @@ def sitemap_path_facts(
     return facts
 
 
+def window_status_counts(
+    conn: sqlite3.Connection, *, site_id: str, since_ts: str, until_ts: str
+) -> dict[str, int]:
+    """Request counts per status class in a half-open UTC window (P5).
+
+    Keys are the ``STATUS_CLASSES`` names plus ``"total"``. ISO-8601
+    bounds compare lexicographically, matching :func:`_base_where`.
+    """
+    row = conn.execute(
+        "SELECT COUNT(*),"
+        " COUNT(CASE WHEN status BETWEEN 200 AND 299 THEN 1 END),"
+        " COUNT(CASE WHEN status BETWEEN 300 AND 399 THEN 1 END),"
+        " COUNT(CASE WHEN status BETWEEN 400 AND 499 THEN 1 END),"
+        " COUNT(CASE WHEN status BETWEEN 500 AND 599 THEN 1 END)"
+        " FROM requests WHERE site_id = ? AND ts_utc >= ? AND ts_utc < ?",
+        (site_id, since_ts, until_ts),
+    ).fetchone()
+    total, ok, redirect, client_err, server_err = (int(v or 0) for v in row)
+    return {
+        "total": total,
+        "2xx": ok,
+        "3xx": redirect,
+        "4xx": client_err,
+        "5xx": server_err,
+    }
+
+
+def window_404_count(
+    conn: sqlite3.Connection, *, site_id: str, since_ts: str, until_ts: str
+) -> int:
+    """Exact 404 rows in a half-open UTC window (P5)."""
+    row = conn.execute(
+        "SELECT COUNT(*) FROM requests"
+        " WHERE site_id = ? AND status = 404 AND ts_utc >= ? AND ts_utc < ?",
+        (site_id, since_ts, until_ts),
+    ).fetchone()
+    return int(row[0])
+
+
+def latest_request_ts(conn: sqlite3.Connection, *, site_id: str) -> str | None:
+    """Newest stored request instant for a site, else None (P5)."""
+    row = conn.execute(
+        "SELECT MAX(ts_utc) FROM requests WHERE site_id = ?", (site_id,)
+    ).fetchone()
+    return row[0] if row and row[0] else None
+
+
+def latest_completed_import_at(conn: sqlite3.Connection, *, site_id: str) -> str | None:
+    """Newest finished import instant for a site's sources, else None (P5)."""
+    row = conn.execute(
+        "SELECT MAX(i.finished_at) FROM imports i"
+        " JOIN log_sources s ON s.id = i.source_id"
+        " WHERE s.site_id = ? AND i.status = 'completed'",
+        (site_id,),
+    ).fetchone()
+    return row[0] if row and row[0] else None
+
+
 def related_error_candidates(
     conn: sqlite3.Connection,
     *,

@@ -1514,6 +1514,50 @@ def get_bot_detail(
 
 
 @router.get("/requests", response_model=schemas.ExplorerResponse)
+@router.get("/alerts/states", response_model=schemas.AlertStatesResponse)
+def get_alert_states(request: Request, site_id: SiteId):
+    """Open alert states for one site (P5, read-only)."""
+    from app.db import alerts as alert_store
+
+    token = require_analytics_token(request)
+    if isinstance(token, JSONResponse):
+        return token
+    denied = require_token_site(token, site_id, request.state.request_id)
+    if denied is not None:
+        return denied
+    with read_store(request) as conn:
+        states = alert_store.get_states(conn, site_id)
+    return {
+        "site_id": site_id,
+        "states": [
+            {
+                "rule_id": rule_id,
+                "state": entry["state"],
+                "first_fired_at": entry["first_fired_at"],
+                "last_fired_at": entry["last_fired_at"],
+                "detail": entry["detail"],
+            }
+            for rule_id, entry in sorted(states.items())
+        ],
+    }
+
+
+@router.get("/alerts/history", response_model=schemas.AlertHistoryResponse)
+def get_alert_history(request: Request, site_id: SiteId, limit: Limit = 100):
+    """Bounded newest-first alert event history for one site (P5, read-only)."""
+    from app.db import alerts as alert_store
+
+    token = require_analytics_token(request)
+    if isinstance(token, JSONResponse):
+        return token
+    denied = require_token_site(token, site_id, request.state.request_id)
+    if denied is not None:
+        return denied
+    with read_store(request) as conn:
+        events = alert_store.recent_events(conn, site_id, limit=limit)
+    return {"site_id": site_id, "events": events}
+
+
 @router.get("/sitemap/reconciliation", response_model=schemas.SitemapReconciliationResponse)
 def get_sitemap_reconciliation(request: Request, site_id: SiteId):
     """Sitemap vs observed-path reconciliation for one site (P4, all imported data)."""

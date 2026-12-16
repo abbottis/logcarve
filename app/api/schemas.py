@@ -372,6 +372,31 @@ class SitemapPathIssueOut(BaseModel):
     traffic: dict[str, int]
 
 
+class AlertStateOut(BaseModel):
+    rule_id: str
+    state: str
+    first_fired_at: str
+    last_fired_at: str
+    detail: dict[str, object] = {}
+
+
+class AlertStatesResponse(BaseModel):
+    site_id: str
+    states: list[AlertStateOut]
+
+
+class AlertEventOut(BaseModel):
+    rule_id: str
+    kind: str
+    at: str
+    summary: dict[str, object] = {}
+
+
+class AlertHistoryResponse(BaseModel):
+    site_id: str
+    events: list[AlertEventOut]
+
+
 class SitemapReconciliationResponse(BaseModel):
     site_id: str
     snapshot: SitemapSnapshotOut | None

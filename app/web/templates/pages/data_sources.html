@@ -76,6 +76,34 @@
           <input type="checkbox" name="sitemap_enabled" value="1" class="checkbox checkbox-sm">
           <span class="label-text">{{ t("sites.field_sitemap_enabled") }}</span>
         </label>
+        <label class="label cursor-pointer justify-start gap-2">
+          <input type="checkbox" name="alerts_enabled" value="1" class="checkbox checkbox-sm">
+          <span class="label-text">{{ t("sites.field_alerts_enabled") }}</span>
+        </label>
+        <label class="form-control">
+          <span class="label-text">{{ t("sites.field_webhook_url") }}</span>
+          <input type="text" name="alert_webhook_url" maxlength="2048" autocomplete="off" class="input input-bordered input-sm">
+        </label>
+        <label class="form-control">
+          <span class="label-text">{{ t("sites.field_webhook_secret") }}</span>
+          <input type="password" name="alert_webhook_secret" maxlength="256" autocomplete="new-password" class="input input-bordered input-sm">
+        </label>
+        <label class="form-control">
+          <span class="label-text">{{ t("sites.field_error_rate") }}</span>
+          <input type="text" name="alert_error_rate_pct" maxlength="3" autocomplete="off" class="input input-bordered input-sm">
+        </label>
+        <label class="form-control">
+          <span class="label-text">{{ t("sites.field_404_count") }}</span>
+          <input type="text" name="alert_404_count" maxlength="7" autocomplete="off" class="input input-bordered input-sm">
+        </label>
+        <label class="form-control">
+          <span class="label-text">{{ t("sites.field_stale_hours") }}</span>
+          <input type="text" name="alert_stale_hours" maxlength="3" autocomplete="off" class="input input-bordered input-sm">
+        </label>
+        <label class="label cursor-pointer justify-start gap-2">
+          <input type="checkbox" name="alert_digest_enabled" value="1" class="checkbox checkbox-sm">
+          <span class="label-text">{{ t("sites.field_digest_enabled") }}</span>
+        </label>
         <button type="submit" class="btn btn-primary btn-sm w-fit">{{ t("sites.save") }}</button>
       </form>
     </div>
@@ -113,6 +141,34 @@
             <label class="label cursor-pointer justify-start gap-2">
               <input type="checkbox" name="sitemap_enabled" value="1" {% if site.sitemap_enabled == "1" %}checked{% endif %} class="checkbox checkbox-sm">
               <span class="label-text">{{ t("sites.field_sitemap_enabled") }}</span>
+            </label>
+            <label class="label cursor-pointer justify-start gap-2">
+              <input type="checkbox" name="alerts_enabled" value="1" {% if site.alerts_enabled == "1" %}checked{% endif %} class="checkbox checkbox-sm">
+              <span class="label-text">{{ t("sites.field_alerts_enabled") }}</span>
+            </label>
+            <label class="form-control">
+              <span class="label-text">{{ t("sites.field_webhook_url") }}</span>
+              <input type="text" name="alert_webhook_url" value="{{ site.alert_webhook_url }}" maxlength="2048" autocomplete="off" class="input input-bordered input-sm">
+            </label>
+            <label class="form-control">
+              <span class="label-text">{{ t("sites.field_webhook_secret") }}</span>
+              <input type="password" name="alert_webhook_secret" value="{{ site.alert_webhook_secret }}" maxlength="256" autocomplete="new-password" class="input input-bordered input-sm">
+            </label>
+            <label class="form-control">
+              <span class="label-text">{{ t("sites.field_error_rate") }}</span>
+              <input type="text" name="alert_error_rate_pct" value="{{ site.alert_error_rate_pct }}" maxlength="3" autocomplete="off" class="input input-bordered input-sm">
+            </label>
+            <label class="form-control">
+              <span class="label-text">{{ t("sites.field_404_count") }}</span>
+              <input type="text" name="alert_404_count" value="{{ site.alert_404_count }}" maxlength="7" autocomplete="off" class="input input-bordered input-sm">
+            </label>
+            <label class="form-control">
+              <span class="label-text">{{ t("sites.field_stale_hours") }}</span>
+              <input type="text" name="alert_stale_hours" value="{{ site.alert_stale_hours }}" maxlength="3" autocomplete="off" class="input input-bordered input-sm">
+            </label>
+            <label class="label cursor-pointer justify-start gap-2">
+              <input type="checkbox" name="alert_digest_enabled" value="1" {% if site.alert_digest_enabled == "1" %}checked{% endif %} class="checkbox checkbox-sm">
+              <span class="label-text">{{ t("sites.field_digest_enabled") }}</span>
             </label>
             <p class="text-xs text-base-content/70">{{ t("sites.source_count", count=site.source_count) }}</p>
             <button type="submit" class="btn btn-primary btn-sm w-fit">{{ t("sites.save") }}</button>
