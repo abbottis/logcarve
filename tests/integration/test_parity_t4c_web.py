@@ -576,13 +576,69 @@ def test_locale_placeholders_render_without_raw_keys():
     assert t("compare.events_count") == "{count} observed events"
 
 
-def test_no_shipped_language_chooser():
+def test_language_chooser_present_with_supported_locales():
+    # R1 scope change (owner go 2026-12-16): the PAR-10 no-chooser rule is
+    # lifted; the header offers en/de/fr/es/zh-Hans with English fallback.
     base = (ROOT / "app/web/templates/base.html").read_text()
     assert "theme-select" in base
-    assert "locale" not in base.lower() or "locales" not in base.lower()
-    lowered = base.lower()
-    assert "language" not in lowered or "lang=" in lowered
+    assert 'name="lang"' in base and 'id="lang-select"' in base
     assert "data-theme-select" in base
+
+
+def test_locale_query_renders_german_and_sets_cookie(t4c):
+    client = t4c["client"]
+    response = client.get(f"/?{BASE}&lang=de")
+    assert response.status_code == 200, response.text[:400]
+    assert '<html lang="de"' in response.text
+    assert "Anfragen gesamt" in response.text
+    assert "lc_lang=de" in response.headers.get("set-cookie", "")
+
+
+def test_locale_invalid_falls_back_to_english_without_cookie(t4c):
+    client = t4c["client"]
+    response = client.get(f"/?{BASE}&lang=xx")
+    assert response.status_code == 200, response.text[:400]
+    assert '<html lang="en"' in response.text
+    assert "Total requests" in response.text
+    assert "lc_lang" not in response.headers.get("set-cookie", "")
+
+
+def test_locale_cookie_persists_and_query_overrides(t4c):
+    client = t4c["client"]
+    client.cookies.set("lc_lang", "fr")
+    try:
+        html = _page(client, f"/?{BASE}")
+        assert '<html lang="fr"' in html
+        assert "Requêtes totales" in html
+        override = _page(client, f"/?{BASE}&lang=en")
+        assert '<html lang="en"' in override
+        assert "Total requests" in override
+    finally:
+        # Function-scoped fixture, but leave no French cookie behind.
+        client.cookies.set("lc_lang", "en")
+
+
+def test_start_page_reuses_overview_scope(t4c):
+    client = t4c["client"]
+    html = _page(client, f"/start?{BASE}")
+    assert "Glanceable summary" in html
+    assert "Total requests" in html
+    assert "data-save-current" not in html
+    partial = client.get(f"/partials/start?{BASE}")
+    assert partial.status_code == 200, partial.text[:400]
+    assert partial.headers.get("hx-push-url", "").startswith("/start?")
+
+
+def test_journeys_table_is_wide_with_short_pseudonym_and_hint(t4c):
+    from app.ingestion.combined import pseudonymize_client
+
+    client = t4c["client"]
+    html = _page(client, f"/journeys?{BASE}&min_requests=1")
+    assert "Scroll horizontally to see all columns." in html
+    assert "sticky left-0" in html
+    pseudo = pseudonymize_client("198.51.100.21", HMAC_KEY)
+    assert f'title="{pseudo}"' in html
+    assert "…" in html
 
 
 # --- Display-helper units (DST, offsets, duration precision). ---

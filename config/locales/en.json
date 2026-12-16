@@ -679,5 +679,12 @@
   "help.geoip": "Countries and GeoIP readiness",
   "help.geoip_body": "Country comes from a genuine offline lookup of the eligible public client address against a locally mounted database file (DB-IP Country Lite, CC BY 4.0, credited wherever countries appear): no network request and no paid service. A country is never derived from an HMAC pseudonym, a private, reserved, loopback or documentation-range address, visitor identity or residence, or proven bot origin. Only a safe ISO country code plus the lookup source, release and status is stored. Private, reserved, loopback, documentation and invalid addresses always read as Unknown, even if a database returns a value for them. A client-address country estimate computed locally describes where an observed address is registered, never visitor identity, residence or proof of bot origin. A selection whose rows were stored without a readable database, or whose lookups yielded no country, honestly shows Unknown while ordinary analytics keep working.",
   "help.follow": "Follow mode and continuous ingestion",
-  "help.follow_body": "Incremental follow of growing log files is an explicit opt-in command-line operation (logcarve-import follow) with durable checkpoints, generation identity and rotation handling; rotated archives replay under their sealed generation (logcarve-import replay-archive). The dashboard only ever shows already imported data, and the optional refresh only re-reads imports. Nothing in the browser starts, watches or tails a file, and no live watcher or system service is installed by this task."
+  "help.follow_body": "Incremental follow of growing log files is an explicit opt-in command-line operation (logcarve-import follow) with durable checkpoints, generation identity and rotation handling; rotated archives replay under their sealed generation (logcarve-import replay-archive). The dashboard only ever shows already imported data, and the optional refresh only re-reads imports. Nothing in the browser starts, watches or tails a file, and no live watcher or system service is installed by this task.",
+  "locale.choice": "Display language",
+  "locale.apply": "Apply language",
+  "nav.start": "Start",
+  "start.title": "Start",
+  "start.intro": "Glanceable summary of the selected window. Every number links to the full detail view with the same filters.",
+  "start.open_full": "Open full overview",
+  "journeys.scroll_hint": "Scroll horizontally to see all columns."
 }

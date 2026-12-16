@@ -20,6 +20,13 @@ from app.api.errors import error_response, store_unavailable_handler, validation
 from app.db.database import connect
 from app.web import routes as web_routes
 from app.web.headers import security_headers_middleware
+from app.web.locales import (
+    LOCALE_COOKIE,
+    SUPPORTED_LOCALES,
+    request_locale,
+    reset_request_locale,
+    set_request_locale,
+)
 
 DEFAULT_RULES_DIR = Path(__file__).resolve().parent.parent.parent / "config"
 
@@ -53,6 +60,35 @@ def build_api(
         request.state.request_id = uuid.uuid4().hex
         response = await call_next(request)
         response.headers["X-Request-ID"] = request.state.request_id
+        return response
+
+    @app.middleware("http")
+    async def locale_middleware(request: Request, call_next):
+        """Pin the UI locale for this request and persist ``?lang=``.
+
+        ``?lang=`` (allowlisted) wins over the ``lc_lang`` cookie;
+        anything else falls back to ``en`` without touching the
+        filesystem. API contracts stay English: this only selects the
+        web catalog that ``t()`` reads.
+        """
+        token = set_request_locale(
+            request_locale(request.query_params.get("lang"), request.cookies.get(LOCALE_COOKIE))
+        )
+        try:
+            response = await call_next(request)
+        finally:
+            reset_request_locale(token)
+        lang = (request.query_params.get("lang") or "").strip()
+        if lang in SUPPORTED_LOCALES:
+            response.set_cookie(
+                LOCALE_COOKIE,
+                lang,
+                max_age=31536000,
+                path="/",
+                samesite="lax",
+                httponly=True,
+                secure=app.state.secure_cookies,
+            )
         return response
 
     app.middleware("http")(security_headers_middleware)
