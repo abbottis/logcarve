@@ -393,8 +393,15 @@ No SIEM/WAF, autonomous blocking, offensive scanning, conversion attribution, un
 - R3: Journeys page renders full-width (`wide`), the entry column is
   sticky, client pseudonyms show shortened with the full value in the
   title/tooltip and detail view, plus an explicit horizontal-scroll note.
-- NOT RUN: full pytest suite, Playwright, asset build, Gitleaks. The
-  sandbox shell is broken (`bwrap: loopback: Failed RTM_NEWADDR`),
-  so no command could execute here. Do not treat this change as verified
-  until CI runs `uv run --locked pytest`, the asset build and the
-  Playwright core path.
+- R4 (2026-12-16): P1–P6 implemented, each phase committed
+  separately; released as v0.1.0 (PR #4, merge `5711956`).
+  Evidence: local full unit+integration **1616 PASS**, Linux CI PR
+  run success, Ruff/format gates PASS, Gitleaks 8.28.0 with only the
+  3 reviewed false positives. Security/privacy review done
+  read-only by the implementing agent (gzip-bomb and secret-prefill
+  findings fixed with regression tests); independent second review
+  before production still recommended.
+- NOT RUN: Playwright E2E (no local Chromium; CI scope is unit +
+  integration). Owner questions deferred: real Caddy/Traefik
+  samples, crawler list, sitemap refresh cadence, alert/digest
+  cadence.

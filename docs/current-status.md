@@ -34,20 +34,33 @@ History stays in [verification](verification.md); scope history stays in
   HEAD `7c74e3e`) is retained as history only.
 - Storage schema: **14** (`0014_alert_states`; see the
   [deployment](deployment.md) readiness note).
-- Implemented and locally activated: LogWerk-parity T1–T5, four native
-  AI provider adapters/settings/runtime allowance (ADR 0004), and local
-  evidence revalidation. Details in [verification](verification.md).
-- Last application test evidence: successful Linux GitHub CI push
-  [run 41616559340](https://github.com/abbottis/logcarve/actions/runs/41616559340)
-  (conclusion success) at application source `d375d27`: pinned
-  setup/install/Ruff/format/lock PASS, asset build + external
-  asset check before tests, full pytest **1503** PASS with zero
-  skips, plus **36** focused local Python and **3** protected
-  Chromium checks (counts per receipt; see
-  [verification](verification.md)). First actual Linux run at
-  `2ce8787` (workflow_dispatch,
-  [run 41614496759](https://github.com/abbottis/logcarve/actions/runs/41614496759)):
-  **1497** PASS / **5** FAIL, retained as history.
+- Implemented and released: LogWerk-parity T1–T5, four native
+  AI provider adapters/settings/runtime allowance (ADR 0004), local
+  evidence revalidation, and the R4 multi-site evolution P1–P6
+  (multi-site, JSON presets + error correlation, verified bots,
+  sitemap reconciliation, alerting + digest, read-only MCP server).
+  Details in [verification](verification.md).
+- Release: **v0.1.0** ([release](https://github.com/abbottis/logcarve/releases/tag/v0.1.0),
+  merged via PR #4 as `5711956`) on `main`.
+- Last application test evidence: successful Linux GitHub CI PR
+  [run 49872561801](https://github.com/abbottis/logcarve/actions/runs/49872561801)
+  (conclusion success) plus local full `tests/unit` +
+  `tests/integration`: **1616** PASS, zero failures. Ruff check and
+  repo-wide `ruff format --check` PASS. Playwright E2E ran in
+  neither environment here (no local Chromium; CI runs unit +
+  integration only) — recorded as NOT RUN, not as passing.
+- Secret scan: Gitleaks 8.28.0 tree + full-history scan, redacted;
+  **3** findings, all previously reviewed false positives
+  (synthetic test secrets, docs prose, redacted placeholder) —
+  adjudication PASS, not a zero-findings claim.
+- Security/privacy review (2026-12-16, read-only, implementing
+  agent): 1 medium finding fixed (unbounded gzip decompression in
+  the sitemap fetcher — now streamed with the 10 MiB cap), 1 low
+  finding fixed (webhook secret no longer rendered into the edit
+  form; empty edit keeps the stored value), plus notes (secret at
+  rest is plaintext unlike AI keys; admin POST handlers do
+  synchronous network I/O within bounded budgets). An independent
+  second review before production use is still recommended.
 - Secret scan: full-history Gitleaks step success; raw exit 1 with
   **3** reviewed false positives, adjudication PASS — not a
   zero-findings claim.
