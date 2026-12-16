@@ -125,8 +125,8 @@ def test_autodetect_resolves_json_presets():
 def test_json_rows_in_deterministic_api(jdb, monkeypatch):
     db, _root = jdb
     monkeypatch.setenv("SESSION_SECRET", "synthetic-test-session-secret")
-    from app.db.database import writer_transaction
     from app.auth.tokens import issue_token
+    from app.db.database import writer_transaction
     from app.main import create_app
 
     with writer_transaction(db) as conn:
