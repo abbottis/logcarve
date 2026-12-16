@@ -31,6 +31,21 @@
     }
   }
   document.addEventListener("DOMContentLoaded", function () {
+    var langForm = document.querySelector("[data-lang-form]");
+    if (langForm) {
+      langForm.addEventListener("submit", function () {
+        var current = new URL(window.location.href).searchParams;
+        current.forEach(function (value, key) {
+          if (key === "lang") return;
+          if (langForm.querySelector('[name="' + key + '"]')) return;
+          var input = document.createElement("input");
+          input.type = "hidden";
+          input.name = key;
+          input.value = value;
+          langForm.appendChild(input);
+        });
+      });
+    }
     var select = document.querySelector("[data-theme-select]");
     var choice = currentChoice();
     apply(choice);
