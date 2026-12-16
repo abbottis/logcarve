@@ -359,6 +359,37 @@ class ErrorsResponse(BaseModel):
     coverage: dict[str, object]
 
 
+class SitemapSnapshotOut(BaseModel):
+    sitemap_url: str
+    fetched_at: str
+    url_count: int
+    truncated: bool
+
+
+class SitemapPathIssueOut(BaseModel):
+    path: str
+    latest_status: int
+    traffic: dict[str, int]
+
+
+class SitemapReconciliationResponse(BaseModel):
+    site_id: str
+    snapshot: SitemapSnapshotOut | None
+    never_crawled: list[str]
+    never_crawled_total: int
+    never_crawled_truncated: bool
+    missing_from_sitemap: list[str]
+    missing_from_sitemap_total: int
+    missing_from_sitemap_truncated: bool
+    error_paths: list[SitemapPathIssueOut]
+    error_paths_total: int
+    error_paths_truncated: bool
+    redirect_paths: list[SitemapPathIssueOut]
+    redirect_paths_total: int
+    redirect_paths_truncated: bool
+    coverage: dict[str, object]
+
+
 class FindingOut(BaseModel):
     rule_id: str
     rule_version: int

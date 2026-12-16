@@ -29,7 +29,7 @@ CSRF_HEADER = "X-CSRF-Token"
 #: or partially applied upgrade) is still not ready. This is a cheap
 #: explicit preflight (version row, table list, two column sets), never
 #: a full integrity scan, and it creates no files.
-SUPPORTED_SCHEMA_VERSION = 12
+SUPPORTED_SCHEMA_VERSION = 13
 _READINESS_TABLES = frozenset(
     {
         "schema_migrations",
@@ -60,10 +60,16 @@ _READINESS_TABLES = frozenset(
         # attaches per-row badges from this cache, so a store upgraded
         # only to 11 stays not ready instead of failing badge reads.
         "bot_verification_cache",
+        # Sitemap reconciliation (P4, migration 0013): the explorer
+        # page and the analytics API read these tables, so a store
+        # upgraded only to 12 stays not ready instead of failing
+        # snapshot reads per request.
+        "sitemap_snapshots",
+        "sitemap_urls",
     }
 )
 #: Per-table columns the current query/export paths actually require. A
-#: store that reports migration MAX 12 but misses any of these (a
+#: store that reports migration MAX 13 but misses any of these (a
 #: spoofed MAX row or a partially applied upgrade) is still not ready:
 #: without the check it would report ready and then fail analytic
 #: queries. This stays a cheap explicit read-only schema check (table

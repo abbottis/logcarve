@@ -2459,6 +2459,8 @@ def _sources_context(request: Request, conn, form_error: str | None = None):
                 "timezone": row[3],
                 "source_count": source_count,
                 "retention_days": settings["retention_days"],
+                "sitemap_enabled": settings["sitemap_enabled"],
+                "sitemap_url": settings["sitemap_url"],
             }
         )
     return {
@@ -2651,6 +2653,112 @@ def seo_partial(request: Request):
     response = templates.TemplateResponse(request, "partials/seo_content.html", context)
     response.headers["HX-Push-Url"] = context["canonical_url"]
     return response
+
+
+def _sitemap_page(request: Request, form_error: str | None, status: int = 200):
+    from app.db import site_settings as _site_settings
+
+    params, gate = _data_page(request)
+    if gate == "redirect":
+        return _redirect_to_login(request)
+    if gate is not None:
+        return _error_page(request, gate, 400 if gate != "error.unknown_site" else 404)
+    site = params["site"]
+    with read_store(request) as conn:
+        settings = _site_settings.get_all(conn, site)
+        site, sites, site_error = _site_or_error(conn, params)
+        if site_error is not None:
+            return _error_page(
+                request, site_error, 400 if site_error != "error.unknown_site" else 404
+            )
+        report = service.reconcile_sitemap(conn, site, request.app.state.rules)
+        try:
+            context = _base_context(
+                request, params, site, sites, "/sitemap", request.app.state.rules
+            )
+        except _InvalidFilter:
+            return _error_page(request, "error.bad_params", 400)
+        context.update(
+            {
+                "report": report,
+                "form_error": form_error,
+                "sitemap_enabled": settings["sitemap_enabled"] == "1",
+                "sitemap_configured": settings["sitemap_enabled"] == "1"
+                and bool(settings["sitemap_url"]),
+            }
+        )
+    return templates.TemplateResponse(request, "pages/sitemap.html", context, status_code=status)
+
+
+@router.get("/sitemap", response_class=HTMLResponse)
+def sitemap_page(request: Request):
+    if _session_or_none(request) is None:
+        return _redirect_to_login(request)
+    return _sitemap_page(request, None)
+
+
+@router.post("/sitemap/refresh", response_class=HTMLResponse)
+async def sitemap_refresh(request: Request):
+    """Explicit operator refresh: fetch, snapshot, re-render (P4).
+
+    Fetches only when the site opted in with a configured URL; every
+    failure stores a failed snapshot row and re-renders the page with
+    a safe locale key — never a traceback, URL or response bytes.
+    """
+    from datetime import UTC as _UTC
+    from datetime import datetime as _datetime
+
+    from app.db import site_settings as _site_settings
+    from app.db import sitemaps as _snapshots
+    from app.db.database import writer_transaction
+    from app.ingestion.sitemap import SitemapError, fetch_sitemap
+
+    session = _session_or_none(request)
+    body, form_status = await _read_bounded_form(request)
+    if form_status == "too_large":
+        return _sitemap_page(request, "error.form_too_large", status=413)
+    denied = await _admin_mutation(request, body.get("csrf_token"), session)
+    if denied is not None:
+        return denied
+    assert session is not None
+    params, gate = _data_page(request)
+    if gate == "redirect":
+        return _redirect_to_login(request)
+    if gate is not None:
+        return _error_page(request, gate, 400 if gate != "error.unknown_site" else 404)
+    site = params["site"]
+    with read_store(request) as conn:
+        settings = _site_settings.get_all(conn, site)
+    if settings["sitemap_enabled"] != "1":
+        return _sitemap_page(request, "sitemap.disabled", status=400)
+    sitemap_url = settings["sitemap_url"]
+    if not sitemap_url:
+        return _sitemap_page(request, "sitemap.no_url", status=400)
+    try:
+        fetched = fetch_sitemap(sitemap_url)
+    except SitemapError as exc:
+        with writer_transaction(request.app.state.db_path) as conn:
+            _snapshots.record_attempt(
+                conn,
+                site_id=site,
+                sitemap_url=sitemap_url,
+                fetched_at=_datetime.now(_UTC).isoformat(),
+                status="failed",
+                error_summary=exc.code,
+            )
+        return _sitemap_page(request, "sitemap.error_fetch", status=502)
+    with writer_transaction(request.app.state.db_path) as conn:
+        _snapshots.record_attempt(
+            conn,
+            site_id=site,
+            sitemap_url=fetched.url,
+            fetched_at=_datetime.now(_UTC).isoformat(),
+            status="completed",
+            error_summary=None,
+            paths=fetched.paths,
+            truncated=fetched.truncated,
+        )
+    return _sitemap_page(request, None)
 
 
 @router.get("/referrers", response_class=HTMLResponse)
@@ -3329,6 +3437,16 @@ def _validate_site_form(
     if site_settings_store.validate_value("retention_days", retention.strip()) is not None:
         return None, "sites.error_retention"
     cleaned["retention_days"] = retention.strip()
+    sitemap_enabled = "1" if body.get("sitemap_enabled") == "1" else "0"
+    if site_settings_store.validate_value("sitemap_enabled", sitemap_enabled) is not None:
+        return None, "sites.error_sitemap"
+    cleaned["sitemap_enabled"] = sitemap_enabled
+    sitemap_url = body.get("sitemap_url", "")
+    if not isinstance(sitemap_url, str):
+        return None, "sites.error_sitemap"
+    if site_settings_store.validate_value("sitemap_url", sitemap_url.strip()) is not None:
+        return None, "sites.error_sitemap"
+    cleaned["sitemap_url"] = sitemap_url.strip()
     return cleaned, None
 
 
@@ -3370,7 +3488,11 @@ async def sites_create(request: Request):
             site_settings_store.set_many(
                 conn,
                 cleaned["site_id"],
-                {"retention_days": cleaned["retention_days"]},
+                {
+                    "retention_days": cleaned["retention_days"],
+                    "sitemap_enabled": cleaned["sitemap_enabled"],
+                    "sitemap_url": cleaned["sitemap_url"],
+                },
             )
     except ValueError:
         return _sources_page(request, "sites.error_retention", status=400)
@@ -3408,7 +3530,13 @@ async def site_update(request: Request, site_id: str):
                 (cleaned["name"], cleaned["hostname"], cleaned["timezone"], site_id),
             )
             site_settings_store.set_many(
-                conn, site_id, {"retention_days": cleaned["retention_days"]}
+                conn,
+                site_id,
+                {
+                    "retention_days": cleaned["retention_days"],
+                    "sitemap_enabled": cleaned["sitemap_enabled"],
+                    "sitemap_url": cleaned["sitemap_url"],
+                },
             )
     except ValueError:
         return _sources_page(request, "sites.error_retention", status=400)

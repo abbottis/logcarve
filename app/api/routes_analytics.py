@@ -1514,6 +1514,19 @@ def get_bot_detail(
 
 
 @router.get("/requests", response_model=schemas.ExplorerResponse)
+@router.get("/sitemap/reconciliation", response_model=schemas.SitemapReconciliationResponse)
+def get_sitemap_reconciliation(request: Request, site_id: SiteId):
+    """Sitemap vs observed-path reconciliation for one site (P4, all imported data)."""
+    token = require_analytics_token(request)
+    if isinstance(token, JSONResponse):
+        return token
+    denied = require_token_site(token, site_id, request.state.request_id)
+    if denied is not None:
+        return denied
+    with read_store(request) as conn:
+        return service.reconcile_sitemap(conn, site_id, request.app.state.rules)
+
+
 def get_requests(
     request: Request,
     site_id: SiteId,

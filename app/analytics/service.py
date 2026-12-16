@@ -1363,6 +1363,104 @@ def error_groups(
     }
 
 
+#: Reconciliation list caps: bounded display/API payloads with
+#: explicit truncation flags; totals always cover the full sets.
+RECONCILE_LIST_CAP = 500
+RECONCILE_PATH_CAP = 100_000
+
+
+def reconcile_sitemap(
+    conn: sqlite3.Connection, site_id: str, rules: list[Rule]
+) -> dict[str, object]:
+    """Sitemap vs observed-path reconciliation for one site (P4).
+
+    Compares the latest successful snapshot against every distinct
+    logged path of the site (all imported data — the report names this
+    coverage explicitly). ``never_crawled`` holds snapshot paths with
+    no logged request; ``missing_from_sitemap`` holds logged paths
+    absent from the snapshot; ``error_paths``/``redirect_paths`` hold
+    snapshot paths whose latest observed status is 4xx-5xx/3xx, each
+    with that status and the classifier traffic split. Lists are
+    capped; totals are exact. No snapshot means no claims: the report
+    carries ``snapshot: None`` and empty lists.
+    """
+    from app.db import sitemaps as _snapshots
+
+    snapshot = _snapshots.latest_snapshot(conn, site_id)
+    if snapshot is None:
+        return {
+            "site_id": site_id,
+            "snapshot": None,
+            "never_crawled": [],
+            "never_crawled_total": 0,
+            "never_crawled_truncated": False,
+            "missing_from_sitemap": [],
+            "missing_from_sitemap_total": 0,
+            "missing_from_sitemap_truncated": False,
+            "error_paths": [],
+            "redirect_paths": [],
+            "coverage": {
+                "sitemap_urls": 0,
+                "logged_paths": 0,
+                "logged_paths_truncated": False,
+                "window": "all imported data for the site",
+            },
+        }
+    snapshot_paths = _snapshots.snapshot_urls(conn, int(snapshot["id"]))
+    logged_paths, logged_truncated = queries.distinct_request_paths(
+        conn, site_id=site_id, limit=RECONCILE_PATH_CAP
+    )
+    logged_set = set(logged_paths)
+    snapshot_set = set(snapshot_paths)
+    never = sorted(snapshot_set - logged_set)
+    missing = sorted(logged_set - snapshot_set)
+    clf = build_classifier(list(rules))
+    traffic_case, traffic_params = queries.traffic_case_sql(clf)
+    facts = queries.sitemap_path_facts(
+        conn,
+        site_id=site_id,
+        paths=sorted(snapshot_set & logged_set),
+        traffic_case=traffic_case,
+        traffic_params=traffic_params,
+    )
+    errors: list[dict[str, object]] = []
+    redirects: list[dict[str, object]] = []
+    for path in sorted(facts):
+        status = int(facts[path]["latest_status"])
+        entry = {
+            "path": path,
+            "latest_status": status,
+            "traffic": facts[path]["traffic"],
+        }
+        if 400 <= status <= 599:
+            errors.append(entry)
+        elif 300 <= status <= 399:
+            redirects.append(entry)
+    return {
+        "site_id": site_id,
+        "snapshot": snapshot,
+        "never_crawled": never[:RECONCILE_LIST_CAP],
+        "never_crawled_total": len(never),
+        "never_crawled_truncated": len(never) > RECONCILE_LIST_CAP,
+        "missing_from_sitemap": missing[:RECONCILE_LIST_CAP],
+        "missing_from_sitemap_total": len(missing),
+        "missing_from_sitemap_truncated": len(missing) > RECONCILE_LIST_CAP,
+        "error_paths": errors[:RECONCILE_LIST_CAP],
+        "error_paths_total": len(errors),
+        "error_paths_truncated": len(errors) > RECONCILE_LIST_CAP,
+        "redirect_paths": redirects[:RECONCILE_LIST_CAP],
+        "redirect_paths_total": len(redirects),
+        "redirect_paths_truncated": len(redirects) > RECONCILE_LIST_CAP,
+        "coverage": {
+            "sitemap_urls": len(snapshot_paths),
+            "sitemap_truncated": bool(snapshot.get("truncated", False)),
+            "logged_paths": len(logged_paths),
+            "logged_paths_truncated": logged_truncated,
+            "window": "all imported data for the site",
+        },
+    }
+
+
 def bot_table(
     conn: sqlite3.Connection, query: BotTableQuery, rules: list[Rule]
 ) -> dict[str, object]:

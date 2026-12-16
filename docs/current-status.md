@@ -32,7 +32,7 @@ History stays in [verification](verification.md); scope history stays in
   behavior changes). Historical baseline
   `250ff35effbf5b4aab216c7e438b8b82b3956d18` (audited public
   HEAD `7c74e3e`) is retained as history only.
-- Storage schema: **12** (`0012_bot_verify_cache`; see the
+- Storage schema: **13** (`0013_sitemap_snapshots`; see the
   [deployment](deployment.md) readiness note).
 - Implemented and locally activated: LogWerk-parity T1–T5, four native
   AI provider adapters/settings/runtime allowance (ADR 0004), and local

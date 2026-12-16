@@ -1080,6 +1080,74 @@ def scoped_path_count(
     )
 
 
+def distinct_request_paths(
+    conn: sqlite3.Connection, *, site_id: str, limit: int
+) -> tuple[list[str], bool]:
+    """Distinct logged paths for a site; ``(paths, truncated)``.
+
+    Paths keep their stored normalized form (query already discarded
+    at import). The ``limit + 1`` probe reports truncation honestly
+    instead of silently capping.
+    """
+    rows = conn.execute(
+        "SELECT DISTINCT path FROM requests WHERE site_id = ? LIMIT ?",
+        (site_id, limit + 1),
+    ).fetchall()
+    paths = sorted(row[0] for row in rows)
+    if len(paths) > limit:
+        return paths[:limit], True
+    return paths, False
+
+
+def sitemap_path_facts(
+    conn: sqlite3.Connection,
+    *,
+    site_id: str,
+    paths: list[str],
+    traffic_case: str,
+    traffic_params: list[object],
+    chunk: int = 500,
+) -> dict[str, dict[str, int]]:
+    """Latest status plus traffic split per sitemap path (chunked, bounded).
+
+    Returns ``{path: {"latest_status": int, "traffic": {bucket: count}}}``
+    using the caller's classifier CASE (real bucket names like
+    ``claimed_bot``/``browser`` — never invented labels). Paths with
+    no logged request are absent — callers treat absence as "never
+    crawled", never as zero.
+    """
+    facts: dict[str, dict[str, object]] = {}
+    for offset in range(0, len(paths), chunk):
+        group = paths[offset : offset + chunk]
+        placeholders = ",".join(["?"] * len(group))
+        latest = conn.execute(
+            "SELECT path, status FROM (SELECT path, status,"
+            " ROW_NUMBER() OVER (PARTITION BY path ORDER BY ts_utc DESC, id DESC) AS rn"
+            " FROM requests WHERE site_id = ? AND path IN (" + placeholders + "))"
+            " WHERE rn = 1",
+            [site_id, *group],
+        ).fetchall()
+        for path, status in latest:
+            facts[path] = {"latest_status": int(status), "traffic": {}}
+        # NOTE: CASE-expression parameters bind in textual order, and
+        # the CASE text appears twice (SELECT plus GROUP BY), so its
+        # params are supplied twice around the site/group values.
+        split = conn.execute(
+            "SELECT path, " + traffic_case + ", COUNT(*) FROM requests"
+            " WHERE site_id = ? AND path IN (" + placeholders + ")"
+            " GROUP BY path, " + traffic_case,
+            [*traffic_params, site_id, *group, *traffic_params],
+        ).fetchall()
+        for path, bucket, count in split:
+            entry = facts.setdefault(
+                path, {"latest_status": 0, "traffic": {}}
+            )
+            traffic = entry["traffic"]
+            assert isinstance(traffic, dict)
+            traffic[str(bucket)] = traffic.get(str(bucket), 0) + int(count)
+    return facts
+
+
 def related_error_candidates(
     conn: sqlite3.Connection,
     *,

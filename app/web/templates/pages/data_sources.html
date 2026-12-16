@@ -68,6 +68,14 @@
           <input type="text" name="retention_days" maxlength="5" autocomplete="off" class="input input-bordered input-sm" aria-describedby="src-ret-hint">
         </label>
         <p id="src-ret-hint" class="text-xs text-base-content/70">{{ t("sites.retention_hint") }}</p>
+        <label class="form-control">
+          <span class="label-text">{{ t("sites.field_sitemap_url") }}</span>
+          <input type="text" name="sitemap_url" maxlength="2048" autocomplete="off" class="input input-bordered input-sm">
+        </label>
+        <label class="label cursor-pointer justify-start gap-2">
+          <input type="checkbox" name="sitemap_enabled" value="1" class="checkbox checkbox-sm">
+          <span class="label-text">{{ t("sites.field_sitemap_enabled") }}</span>
+        </label>
         <button type="submit" class="btn btn-primary btn-sm w-fit">{{ t("sites.save") }}</button>
       </form>
     </div>
@@ -98,6 +106,14 @@
               <input type="text" name="retention_days" value="{{ site.retention_days }}" maxlength="5" autocomplete="off" class="input input-bordered input-sm" aria-describedby="src-ret-hint-{{ site.id }}">
             </label>
             <p id="src-ret-hint-{{ site.id }}" class="text-xs text-base-content/70">{{ t("sites.retention_hint") }}</p>
+            <label class="form-control">
+              <span class="label-text">{{ t("sites.field_sitemap_url") }}</span>
+              <input type="text" name="sitemap_url" value="{{ site.sitemap_url }}" maxlength="2048" autocomplete="off" class="input input-bordered input-sm">
+            </label>
+            <label class="label cursor-pointer justify-start gap-2">
+              <input type="checkbox" name="sitemap_enabled" value="1" {% if site.sitemap_enabled == "1" %}checked{% endif %} class="checkbox checkbox-sm">
+              <span class="label-text">{{ t("sites.field_sitemap_enabled") }}</span>
+            </label>
             <p class="text-xs text-base-content/70">{{ t("sites.source_count", count=site.source_count) }}</p>
             <button type="submit" class="btn btn-primary btn-sm w-fit">{{ t("sites.save") }}</button>
           </form>
