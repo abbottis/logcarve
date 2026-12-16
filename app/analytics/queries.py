@@ -1139,9 +1139,7 @@ def sitemap_path_facts(
             [*traffic_params, site_id, *group, *traffic_params],
         ).fetchall()
         for path, bucket, count in split:
-            entry = facts.setdefault(
-                path, {"latest_status": 0, "traffic": {}}
-            )
+            entry = facts.setdefault(path, {"latest_status": 0, "traffic": {}})
             traffic = entry["traffic"]
             assert isinstance(traffic, dict)
             traffic[str(bucket)] = traffic.get(str(bucket), 0) + int(count)
@@ -1189,9 +1187,7 @@ def window_404_count(
 
 def latest_request_ts(conn: sqlite3.Connection, *, site_id: str) -> str | None:
     """Newest stored request instant for a site, else None (P5)."""
-    row = conn.execute(
-        "SELECT MAX(ts_utc) FROM requests WHERE site_id = ?", (site_id,)
-    ).fetchone()
+    row = conn.execute("SELECT MAX(ts_utc) FROM requests WHERE site_id = ?", (site_id,)).fetchone()
     return row[0] if row and row[0] else None
 
 

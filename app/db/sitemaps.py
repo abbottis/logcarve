@@ -12,9 +12,7 @@ import sqlite3
 KEEP_PER_SITE = 5
 
 
-def latest_snapshot(
-    conn: sqlite3.Connection, site_id: str
-) -> dict[str, object] | None:
+def latest_snapshot(conn: sqlite3.Connection, site_id: str) -> dict[str, object] | None:
     """Latest successful snapshot for a site, else None."""
     row = conn.execute(
         "SELECT id, sitemap_url, fetched_at, url_count, truncated FROM sitemap_snapshots"
