@@ -84,6 +84,63 @@ def sha256_file(path: Path) -> str:
 # never persist into the database or leak through analytics responses.
 SOURCE_CHANGED_CODE = "source_changed_during_import"
 SOURCE_CONTENT_MISMATCH_CODE = "source_content_mismatch"
+BOT_VERIFY_UNAVAILABLE_CODE = "bot_verify_unavailable"
+
+#: Default operator bot-identity file (repo config dir). The CLI may
+#: override it per run; when the file is missing or invalid and the
+#: site opted in, verification degrades to unavailable with a warning
+#: instead of blocking deterministic analytics.
+DEFAULT_BOT_IDENTITY_PATH = (
+    Path(__file__).resolve().parent.parent.parent / "config" / "bot_identity.json"
+)
+
+
+def _maybe_bot_verifier(
+    db_path: Path,
+    *,
+    site_id: str,
+    identity_path: Path | None,
+    resolver: object = None,
+) -> tuple[object | None, str | None]:
+    """Build the P3 batch verifier when the site opted in, else (None, warning).
+
+    Returns ``(verifier, warning_code)``: a warning is set only when the
+    site opted in but verification cannot run (missing/invalid identity
+    file). No DNS traffic happens unless both the opt-in and a valid
+    file are present.
+    """
+    from app.db import site_settings as _site_settings
+    from app.ingestion import bot_verify as _bot_verify
+
+    probe = connect(db_path, read_only=True)
+    try:
+        enabled = _site_settings.egress_enabled(probe, site_id, "bot_verify_enabled")
+    finally:
+        probe.close()
+    if not enabled:
+        return None, None
+    path = identity_path if identity_path is not None else DEFAULT_BOT_IDENTITY_PATH
+    try:
+        config = _bot_verify.load_identity_config(path)
+    except (ValueError, OSError):
+        return None, BOT_VERIFY_UNAVAILABLE_CODE
+    probe = connect(db_path, read_only=True)
+    try:
+        now_iso = datetime.now(UTC).isoformat()
+        rows = probe.execute(
+            "SELECT pseudonym, provider, verdict, method, checked_at"
+            " FROM bot_verification_cache WHERE expires_at > ?",
+            (now_iso,),
+        ).fetchall()
+        snapshot = {row[0]: (row[1], row[2], row[3], row[4]) for row in rows}
+    except sqlite3.Error:
+        # Pre-schema-12 stores have no cache table: every trigger is fresh.
+        snapshot = {}
+    finally:
+        probe.close()
+    return _bot_verify.BatchVerifier(config, cache=snapshot, resolver=resolver), None
+
+
 FAILURE_CODES = (
     "interrupted:io_error",
     "interrupted:storage_error",
@@ -268,6 +325,8 @@ def run_import(
     ip_key: object = None,
     country_lookup: CountryLookup | None = None,
     geoip_required: bool = False,
+    bot_identity_path: Path | None = None,
+    bot_resolver: object = None,
 ) -> ImportResult:
     """Import one resolved source file; repeatable and interruption-safe.
 
@@ -289,6 +348,13 @@ def run_import(
     ordinary analytics keep working). With ``geoip_required=True`` a
     missing or unusable database fails the import with the fixed
     ``geoip_unavailable:database_required`` code before any write.
+
+    The P3 bot verifier works the same transient frame: when the site
+    opted in (``bot_verify_enabled``) and ``bot_identity_path`` (or the
+    shipped default) loads, claimed-crawler addresses resolve through
+    forward-confirmed reverse DNS and configured ranges within a fixed
+    per-run lookup budget. Verdicts persist keyed by HMAC pseudonym;
+    raw addresses never persist. ``bot_resolver`` is a test seam.
     """
     if not hmac_key:
         raise ValueError("hmac_key must be non-empty")
@@ -417,6 +483,13 @@ def run_import(
             started_at=started,
         )
 
+    verifier, verify_warning = _maybe_bot_verifier(
+        db_path,
+        site_id=site_id,
+        identity_path=bot_identity_path,
+        resolver=bot_resolver,
+    )
+
     def _flush_batch(conn) -> None:
         """Insert one batch and store captured originals encrypted (same transaction).
 
@@ -442,6 +515,11 @@ def run_import(
                 cores={int(row[4]): _batch_core(row) for row in batch},
             )
         inserted += repositories.insert_events(conn, batch)
+        if verifier is not None and verifier.pending:
+            from app.db import bot_verify_cache as _verify_cache
+
+            _verify_cache.store_many(conn, verifier.pending)
+            verifier.pending.clear()
         if capture_originals and batch_private and private_key is not None:
             placeholders = ",".join(["?"] * len(batch))
             id_rows = conn.execute(
@@ -508,6 +586,11 @@ def run_import(
                 # revealed text lives only in this call frame, and only
                 # the safe ISO outcome persists on the row.
                 country = lookup.lookup(original.reveal())
+                # P3: same transient frame for bot verification. The
+                # verdict persists keyed by pseudonym; the address
+                # itself never persists.
+                if verifier is not None:
+                    verifier.consider(item.user_agent, original.reveal(), item.client_pseudonym)
             else:
                 # Non-address hosts (names, not IPs) have no country.
                 country = CountryInfo(None, GEO_STATUS_UNKNOWN, None, None)
@@ -523,7 +606,7 @@ def run_import(
             )
             if capture_originals and isinstance(original, CapturedOriginal):
                 batch_private.append((item.byte_offset, original))
-            if len(batch) >= batch_size:
+            if len(batch) >= batch_size or (verifier is not None and verifier.pending):
                 batch_index += 1
                 with writer_transaction(db_path, lock_timeout_s=lock_timeout_s) as conn:
                     _flush_batch(conn)
@@ -531,7 +614,7 @@ def run_import(
                 batch_private.clear()
                 if after_batch is not None:
                     after_batch(batch_index)
-        if batch:
+        if batch or (verifier is not None and verifier.pending):
             batch_index += 1
             with writer_transaction(db_path, lock_timeout_s=lock_timeout_s) as conn:
                 _flush_batch(conn)
@@ -542,6 +625,8 @@ def run_import(
     except Exception as exc:  # noqa: BLE001 - recorded on the import row, then re-raised
         failure = exc
 
+    if verifier is not None:
+        verifier.close()
     rejected_total = sum(stream_report.rejected_by_reason.values())
     skipped_foreign = stream_report.foreign_skipped
     accepted = stream_report.lines_read - rejected_total - skipped_foreign
@@ -575,6 +660,8 @@ def run_import(
             size_changed = True
     source_changed = size_changed or content_mismatch
     warnings: list[str] = []
+    if verify_warning is not None:
+        warnings.append(verify_warning)
     if source_changed:
         warnings.append(SOURCE_CHANGED_CODE)
     if content_mismatch:

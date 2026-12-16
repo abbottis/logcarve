@@ -237,6 +237,7 @@ def cmd_import(args: argparse.Namespace) -> int:
                     capture_originals=args.capture_original_ips,
                     country_lookup=lookup,
                     geoip_required=args.geoip_required,
+                    bot_identity_path=Path(args.bot_identity) if args.bot_identity else None,
                 )
             except PrivateUnavailable as exc:
                 print(f"error: {exc.code}", file=sys.stderr)
@@ -356,6 +357,7 @@ def cmd_reprocess(args: argparse.Namespace) -> int:
                     capture_originals=args.capture_original_ips,
                     country_lookup=lookup,
                     geoip_required=args.geoip_required,
+                    bot_identity_path=Path(args.bot_identity) if args.bot_identity else None,
                 )
             except PrivateUnavailable as exc:
                 print(f"error: {exc.code}", file=sys.stderr)
@@ -728,15 +730,71 @@ def cmd_replay_archive(args: argparse.Namespace) -> int:
     return 1 if result.status == "failed" else 2
 
 
+def _apply_retention_all(
+    conn, *, days: int, now: datetime
+) -> tuple[int, dict[str, dict[str, int]]]:
+    """Retention honoring per-site overrides; returns (total, per-site)."""
+    from app.db import bot_verify_cache as _verify_cache
+    from app.db import site_settings
+    from app.db.retention import apply_retention_for_site
+
+    sites = [row[0] for row in conn.execute("SELECT id FROM sites ORDER BY id").fetchall()]
+    # P3: expired bot-verification verdicts are pruned with every
+    # retention run; unexpired rows keep their TTL semantics.
+    with conn:
+        _verify_cache.prune_expired(conn, now_iso=now.isoformat())
+    if not sites:
+        with conn:
+            deleted = apply_retention(conn, days=days, now=now)
+        return deleted, {}
+    per_site: dict[str, dict[str, int]] = {}
+    total = 0
+    with conn:
+        for site_id in sites:
+            site_days = site_settings.effective_retention_days(conn, site_id, global_days=days)
+            removed = apply_retention_for_site(conn, site_id=site_id, days=site_days, now=now)
+            per_site[site_id] = {"deleted": removed, "days": site_days}
+            total += removed
+    return total, per_site
+
+
+def cmd_import_errors(args: argparse.Namespace) -> int:
+    from app.db import error_importer
+    from app.db.repositories import SourceBindingError
+
+    try:
+        result = error_importer.run_error_import(
+            Path(args.db),
+            allowed_root=Path(args.root),
+            relative_path=args.path,
+            site_id=args.site_id,
+            source_id=args.source_id,
+        )
+    except SourceBindingError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(
+        json.dumps(
+            {
+                "status": result.status,
+                "lines_total": result.lines_total,
+                "lines_accepted": result.lines_accepted,
+                "lines_rejected": result.lines_rejected,
+                "records_inserted": result.records_inserted,
+            }
+        )
+    )
+    return 0
+
+
 def cmd_retention(args: argparse.Namespace) -> int:
     migrate(Path(args.db))
     conn = connect(Path(args.db))
     try:
-        with conn:
-            deleted = apply_retention(conn, days=args.days, now=datetime.now(UTC))
+        deleted, per_site = _apply_retention_all(conn, days=args.days, now=datetime.now(UTC))
     finally:
         conn.close()
-    print(json.dumps({"deleted": deleted, "days": args.days}))
+    print(json.dumps({"deleted": deleted, "days": args.days, "sites": per_site}))
     return 0
 
 
@@ -787,13 +845,63 @@ def cmd_restore(args: argparse.Namespace) -> int:
     if args.retention_days is not None:
         conn = connect(path)
         try:
-            with conn:
-                deleted = apply_retention(conn, days=args.retention_days, now=datetime.now(UTC))
+            deleted, _per_site = _apply_retention_all(
+                conn, days=args.retention_days, now=datetime.now(UTC)
+            )
         finally:
             conn.close()
     else:
         deleted = 0
     print(json.dumps({"restored": str(path), "retention_reapplied_deleted": deleted}))
+    return 0
+
+
+def _default_rules():
+    from pathlib import Path as _Path
+
+    from app.analytics.rules import load_rules
+
+    rules_dir = _Path(__file__).resolve().parent.parent.parent / "config"
+    return (
+        load_rules(rules_dir / "bot_rules.yaml").rules
+        + load_rules(rules_dir / "security_rules.yaml").rules
+    )
+
+
+def cmd_alerts(args: argparse.Namespace) -> int:
+    """Evaluate alert rules and optionally send the digest (P5).
+
+    Operator-invoked tick for cron/systemd plus manual runs: migrates,
+    evaluates each opted-in site (or one site), advances states and
+    delivers signed webhooks. Prints per-site JSON; never raises on
+    delivery failure (failures are recorded as events).
+    """
+    from app.db.database import writer_transaction
+    from app.notify import coordinator
+
+    migrate(Path(args.db))
+    rules = _default_rules()
+    now = datetime.now(UTC)
+    conn = connect(Path(args.db))
+    try:
+        if args.site_id is not None:
+            site_ids = [args.site_id]
+        else:
+            site_ids = [
+                row[0] for row in conn.execute("SELECT id FROM sites ORDER BY id").fetchall()
+            ]
+    finally:
+        conn.close()
+    results = []
+    for site_id in site_ids:
+        with writer_transaction(Path(args.db)) as conn:
+            evaluation = coordinator.run_evaluation(conn, site_id, rules, now=now)
+        digest = None
+        if args.digest:
+            with writer_transaction(Path(args.db)) as conn:
+                digest = coordinator.run_digest(conn, site_id, rules, now=now)
+        results.append({"site_id": site_id, "evaluation": evaluation, "digest": digest})
+    print(json.dumps({"evaluated_at": now.isoformat(), "sites": results}))
     return 0
 
 
@@ -857,6 +965,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         help="Fail before any write when the country database is missing/unreadable",
     )
+    importer.add_argument(
+        "--bot-identity",
+        default=None,
+        help="Operator bot-identity JSON for verified-crawler checks (P3);"
+        " defaults to the shipped config/bot_identity.json",
+    )
     importer.set_defaults(func=cmd_import)
 
     reprocess = sub.add_parser(
@@ -915,6 +1029,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         help="Fail before any write when the country database is missing/unreadable",
     )
+    reprocess.add_argument(
+        "--bot-identity",
+        default=None,
+        help="Operator bot-identity JSON for verified-crawler checks (P3);"
+        " defaults to the shipped config/bot_identity.json",
+    )
     reprocess.set_defaults(func=cmd_reprocess)
 
     follow = sub.add_parser(
@@ -960,6 +1080,18 @@ def build_parser() -> argparse.ArgumentParser:
     retention.add_argument("--days", type=int, default=30)
     retention.set_defaults(func=cmd_retention)
 
+    import_errors = sub.add_parser(
+        "import-errors",
+        help="Import an optional JSONL error envelope paired with an access source",
+    )
+    import_errors.add_argument("--source-id", required=True)
+    import_errors.add_argument("--site-id", default="default")
+    import_errors.add_argument("--root", required=True, help="Approved source root directory")
+    import_errors.add_argument(
+        "--path", required=True, help="Relative path inside the approved root"
+    )
+    import_errors.set_defaults(func=cmd_import_errors)
+
     backup = sub.add_parser("backup", help="Consistent online backup with 0600 permissions")
     backup.add_argument("--dest-dir", required=True)
     backup.add_argument("--keep", type=int, default=None, help="Rotate: keep newest N backups")
@@ -978,6 +1110,13 @@ def build_parser() -> argparse.ArgumentParser:
     ai_grant.add_argument("--requests", type=int, required=True)
     ai_grant.add_argument("--usd", type=float, required=True)
     ai_grant.set_defaults(func=cmd_ai_allowance_grant)
+
+    alerts = sub.add_parser(
+        "alerts", help="Evaluate alert rules and optionally send the digest (P5)"
+    )
+    alerts.add_argument("--site-id", default=None, help="Single site, else all sites")
+    alerts.add_argument("--digest", action="store_true", help="Also build and deliver the digest")
+    alerts.set_defaults(func=cmd_alerts)
 
     return parser
 

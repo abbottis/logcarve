@@ -59,6 +59,13 @@ RANGE_PRESETS = {
 }
 DEFAULT_RANGE = "7d"
 
+#: Error-correlation window (P2b): 5xx explorer rows show same-site
+#: error entries within ±60 seconds as candidates. Fixed and documented
+#: so the UI hint always names the true window.
+ERROR_WINDOW_S = 60
+#: Bounded candidate list per row; the query enforces the same cap.
+ERROR_WINDOW_LIMIT = 20
+
 
 def _safe_next(value: str | None) -> str:
     """Allow only absolute in-site paths.
@@ -2067,6 +2074,24 @@ def _requests_context(request: Request, conn, params, ip_search_error: str | Non
                 ),
             }
         )
+    # Related error-log candidates (P2b, admin UI only): 5xx rows gain
+    # same-site entries within ±ERROR_WINDOW_S seconds. Messages never
+    # reach the API, exports or model tools; the template labels them
+    # candidates and names the window explicitly.
+    for row in rows:
+        row["related_errors"] = []
+        try:
+            is_server_error = int(row["status"]) >= 500
+        except (TypeError, ValueError):
+            is_server_error = False
+        if is_server_error:
+            row["related_errors"] = queries.related_error_candidates(
+                conn,
+                site_id=site,
+                ts_utc=row["ts_utc"],
+                window_s=ERROR_WINDOW_S,
+                limit=ERROR_WINDOW_LIMIT,
+            )
     # Full-result download links preserve the applied window, every
     # matcher, the explorer sort and the display timezone; the reviewed
     # session export streams pseudonyms only in every IP mode.
@@ -2082,6 +2107,8 @@ def _requests_context(request: Request, conn, params, ip_search_error: str | Non
         ip_banner = private_view.banner_key(key_code)
     else:
         ip_banner = None
+    # P3: shared badge helper, same numbers as the API explorer.
+    service.attach_bot_verification(conn, rows, request.app.state.rules)
     context.update(
         {
             "summary": summary,
@@ -2404,7 +2431,10 @@ def _valid_csrf_field(presented: object, expected: object) -> bool:
         return False
 
 
-def _sources_context(request: Request, conn):
+def _sources_context(request: Request, conn, form_error: str | None = None):
+    from app.db import site_settings as site_settings_store
+
+    session = _session_or_none(request)
     sites = conn.execute("SELECT id, name, hostname, timezone FROM sites ORDER BY id").fetchall()
     sources = conn.execute(
         "SELECT id, site_id, server_type, format_id, path_alias, enabled"
@@ -2415,15 +2445,40 @@ def _sources_context(request: Request, conn):
         " lines_rejected, records_inserted, records_replayed, status, error_summary,"
         " started_at, finished_at FROM imports ORDER BY id DESC LIMIT 20"
     ).fetchall()
+    site_rows = []
+    for row in sites:
+        settings = site_settings_store.get_all(conn, row[0])
+        source_count = conn.execute(
+            "SELECT COUNT(*) FROM log_sources WHERE site_id = ?", (row[0],)
+        ).fetchone()[0]
+        site_rows.append(
+            {
+                "id": row[0],
+                "name": row[1],
+                "hostname": row[2],
+                "timezone": row[3],
+                "source_count": source_count,
+                "retention_days": settings["retention_days"],
+                "sitemap_enabled": settings["sitemap_enabled"],
+                "sitemap_url": settings["sitemap_url"],
+                "alerts_enabled": settings["alerts_enabled"],
+                "alert_webhook_url": settings["alert_webhook_url"],
+                "alert_webhook_secret": settings["alert_webhook_secret"],
+                "alert_error_rate_pct": settings["alert_error_rate_pct"],
+                "alert_404_count": settings["alert_404_count"],
+                "alert_stale_hours": settings["alert_stale_hours"],
+                "alert_digest_enabled": settings["alert_digest_enabled"],
+            }
+        )
     return {
         "t": t,
         "locale": current_locale(),
         "supported_locales": locale_options(),
         "request": request,
         "nav_query": _optional_nav_query(request),
-        "sites": [
-            {"id": row[0], "name": row[1], "hostname": row[2], "timezone": row[3]} for row in sites
-        ],
+        "form_error": form_error,
+        "csrf_token": session.csrf_token if session is not None else "",
+        "sites": site_rows,
         "sources": [
             {
                 "id": row[0],
@@ -2605,6 +2660,200 @@ def seo_partial(request: Request):
     response = templates.TemplateResponse(request, "partials/seo_content.html", context)
     response.headers["HX-Push-Url"] = context["canonical_url"]
     return response
+
+
+def _sitemap_page(request: Request, form_error: str | None, status: int = 200):
+    from app.db import site_settings as _site_settings
+
+    params, gate = _data_page(request)
+    if gate == "redirect":
+        return _redirect_to_login(request)
+    if gate is not None:
+        return _error_page(request, gate, 400 if gate != "error.unknown_site" else 404)
+    site = params["site"]
+    with read_store(request) as conn:
+        settings = _site_settings.get_all(conn, site)
+        site, sites, site_error = _site_or_error(conn, params)
+        if site_error is not None:
+            return _error_page(
+                request, site_error, 400 if site_error != "error.unknown_site" else 404
+            )
+        report = service.reconcile_sitemap(conn, site, request.app.state.rules)
+        try:
+            context = _base_context(
+                request, params, site, sites, "/sitemap", request.app.state.rules
+            )
+        except _InvalidFilter:
+            return _error_page(request, "error.bad_params", 400)
+        context.update(
+            {
+                "report": report,
+                "form_error": form_error,
+                "sitemap_enabled": settings["sitemap_enabled"] == "1",
+                "sitemap_configured": settings["sitemap_enabled"] == "1"
+                and bool(settings["sitemap_url"]),
+            }
+        )
+    return templates.TemplateResponse(request, "pages/sitemap.html", context, status_code=status)
+
+
+@router.get("/sitemap", response_class=HTMLResponse)
+def sitemap_page(request: Request):
+    if _session_or_none(request) is None:
+        return _redirect_to_login(request)
+    return _sitemap_page(request, None)
+
+
+@router.post("/sitemap/refresh", response_class=HTMLResponse)
+async def sitemap_refresh(request: Request):
+    """Explicit operator refresh: fetch, snapshot, re-render (P4).
+
+    Fetches only when the site opted in with a configured URL; every
+    failure stores a failed snapshot row and re-renders the page with
+    a safe locale key — never a traceback, URL or response bytes.
+    """
+    from datetime import UTC as _UTC
+    from datetime import datetime as _datetime
+
+    from app.db import site_settings as _site_settings
+    from app.db import sitemaps as _snapshots
+    from app.db.database import writer_transaction
+    from app.ingestion.sitemap import SitemapError, fetch_sitemap
+
+    session = _session_or_none(request)
+    body, form_status = await _read_bounded_form(request)
+    if form_status == "too_large":
+        return _sitemap_page(request, "error.form_too_large", status=413)
+    denied = await _admin_mutation(request, body.get("csrf_token"), session)
+    if denied is not None:
+        return denied
+    assert session is not None
+    params, gate = _data_page(request)
+    if gate == "redirect":
+        return _redirect_to_login(request)
+    if gate is not None:
+        return _error_page(request, gate, 400 if gate != "error.unknown_site" else 404)
+    site = params["site"]
+    with read_store(request) as conn:
+        settings = _site_settings.get_all(conn, site)
+    if settings["sitemap_enabled"] != "1":
+        return _sitemap_page(request, "sitemap.disabled", status=400)
+    sitemap_url = settings["sitemap_url"]
+    if not sitemap_url:
+        return _sitemap_page(request, "sitemap.no_url", status=400)
+    try:
+        fetched = fetch_sitemap(sitemap_url)
+    except SitemapError as exc:
+        with writer_transaction(request.app.state.db_path) as conn:
+            _snapshots.record_attempt(
+                conn,
+                site_id=site,
+                sitemap_url=sitemap_url,
+                fetched_at=_datetime.now(_UTC).isoformat(),
+                status="failed",
+                error_summary=exc.code,
+            )
+        return _sitemap_page(request, "sitemap.error_fetch", status=502)
+    with writer_transaction(request.app.state.db_path) as conn:
+        _snapshots.record_attempt(
+            conn,
+            site_id=site,
+            sitemap_url=fetched.url,
+            fetched_at=_datetime.now(_UTC).isoformat(),
+            status="completed",
+            error_summary=None,
+            paths=fetched.paths,
+            truncated=fetched.truncated,
+        )
+    return _sitemap_page(request, None)
+
+
+def _alerts_page(request: Request, form_error: str | None, status: int = 200):
+    from app.db import alerts as _alert_store
+    from app.db import site_settings as _site_settings
+
+    params, gate = _data_page(request)
+    if gate == "redirect":
+        return _redirect_to_login(request)
+    if gate is not None:
+        return _error_page(request, gate, 400 if gate != "error.unknown_site" else 404)
+    site = params["site"]
+    with read_store(request) as conn:
+        settings = _site_settings.get_all(conn, site)
+        site, sites, site_error = _site_or_error(conn, params)
+        if site_error is not None:
+            return _error_page(
+                request, site_error, 400 if site_error != "error.unknown_site" else 404
+            )
+        open_states = _alert_store.get_states(conn, site)
+        try:
+            context = _base_context(
+                request, params, site, sites, "/alerts", request.app.state.rules
+            )
+        except _InvalidFilter:
+            return _error_page(request, "error.bad_params", 400)
+        context.update(
+            {
+                "states": [
+                    {
+                        "rule_id": rule_id,
+                        "state": entry["state"],
+                        "first_fired_at": entry["first_fired_at"],
+                        "last_fired_at": entry["last_fired_at"],
+                    }
+                    for rule_id, entry in sorted(open_states.items())
+                ],
+                "events": _alert_store.recent_events(conn, site, limit=100),
+                "form_error": form_error,
+                "alerts_configured": settings["alerts_enabled"] == "1"
+                and bool(settings["alert_webhook_url"]),
+            }
+        )
+    return templates.TemplateResponse(request, "pages/alerts.html", context, status_code=status)
+
+
+@router.get("/alerts", response_class=HTMLResponse)
+def alerts_page(request: Request):
+    if _session_or_none(request) is None:
+        return _redirect_to_login(request)
+    return _alerts_page(request, None)
+
+
+@router.post("/alerts/evaluate", response_class=HTMLResponse)
+async def alerts_evaluate(request: Request):
+    """Explicit operator tick: evaluate, advance states, re-render (P5).
+
+    Delivery failures never raise: they are recorded as events and the
+    page re-renders with the new states.
+    """
+    from datetime import UTC as _UTC
+    from datetime import datetime as _datetime
+
+    from app.db import site_settings as _site_settings
+    from app.db.database import writer_transaction
+    from app.notify import coordinator as _coordinator
+
+    session = _session_or_none(request)
+    body, form_status = await _read_bounded_form(request)
+    if form_status == "too_large":
+        return _alerts_page(request, "error.form_too_large", status=413)
+    denied = await _admin_mutation(request, body.get("csrf_token"), session)
+    if denied is not None:
+        return denied
+    assert session is not None
+    params, gate = _data_page(request)
+    if gate == "redirect":
+        return _redirect_to_login(request)
+    if gate is not None:
+        return _error_page(request, gate, 400 if gate != "error.unknown_site" else 404)
+    site = params["site"]
+    with read_store(request) as conn:
+        settings = _site_settings.get_all(conn, site)
+    if settings["alerts_enabled"] != "1":
+        return _alerts_page(request, "alerts.disabled_note", status=400)
+    with writer_transaction(request.app.state.db_path) as conn:
+        _coordinator.run_evaluation(conn, site, request.app.state.rules, now=_datetime.now(_UTC))
+    return _alerts_page(request, None)
 
 
 @router.get("/referrers", response_class=HTMLResponse)
@@ -3236,13 +3485,197 @@ async def _requests_ip_search_error(
     return templates.TemplateResponse(request, "pages/requests.html", context, status_code=status)
 
 
+def _sources_page(request: Request, form_error: str | None, status: int = 200):
+    with read_store(request) as conn:
+        context = _sources_context(request, conn, form_error)
+    return templates.TemplateResponse(
+        request, "pages/data_sources.html", context, status_code=status
+    )
+
+
 @router.get("/data-sources", response_class=HTMLResponse)
 def sources_page(request: Request):
     if _session_or_none(request) is None:
         return _redirect_to_login(request)
-    with read_store(request) as conn:
-        context = _sources_context(request, conn)
-    return templates.TemplateResponse(request, "pages/data_sources.html", context)
+    return _sources_page(request, None)
+
+
+def _validate_site_form(
+    body: dict[str, str], *, is_new: bool
+) -> tuple[dict[str, str] | None, str | None]:
+    """Validate admin site create/update fields; returns (cleaned, error_key)."""
+    from app.db import site_settings as site_settings_store
+    from app.web.timezones import is_supported as is_supported_timezone
+
+    cleaned: dict[str, str] = {}
+    if is_new:
+        site_id = body.get("site_id", "")
+        reason = site_settings_store.validate_site_id(site_id)
+        if reason is not None:
+            return None, "sites.error_site_id"
+        cleaned["site_id"] = site_id.strip()
+    name = body.get("name", "")
+    if site_settings_store.validate_site_name(name) is not None:
+        return None, "sites.error_name"
+    cleaned["name"] = name.strip()
+    hostname = body.get("hostname", "")
+    if site_settings_store.validate_hostname(hostname) is not None:
+        return None, "sites.error_hostname"
+    cleaned["hostname"] = hostname.strip().lower()
+    timezone = body.get("timezone", "")
+    if not isinstance(timezone, str) or not is_supported_timezone(timezone.strip()):
+        return None, "sites.error_timezone"
+    cleaned["timezone"] = timezone.strip()
+    retention = body.get("retention_days", "")
+    if not isinstance(retention, str):
+        return None, "sites.error_retention"
+    if site_settings_store.validate_value("retention_days", retention.strip()) is not None:
+        return None, "sites.error_retention"
+    cleaned["retention_days"] = retention.strip()
+    sitemap_enabled = "1" if body.get("sitemap_enabled") == "1" else "0"
+    if site_settings_store.validate_value("sitemap_enabled", sitemap_enabled) is not None:
+        return None, "sites.error_sitemap"
+    cleaned["sitemap_enabled"] = sitemap_enabled
+    sitemap_url = body.get("sitemap_url", "")
+    if not isinstance(sitemap_url, str):
+        return None, "sites.error_sitemap"
+    if site_settings_store.validate_value("sitemap_url", sitemap_url.strip()) is not None:
+        return None, "sites.error_sitemap"
+    cleaned["sitemap_url"] = sitemap_url.strip()
+    alerts_enabled = "1" if body.get("alerts_enabled") == "1" else "0"
+    digest_enabled = "1" if body.get("alert_digest_enabled") == "1" else "0"
+    text_fields = (
+        "alert_webhook_url",
+        "alert_webhook_secret",
+        "alert_error_rate_pct",
+        "alert_404_count",
+        "alert_stale_hours",
+    )
+    alert_values: dict[str, str] = {
+        "alerts_enabled": alerts_enabled,
+        "alert_digest_enabled": digest_enabled,
+    }
+    for key in text_fields:
+        value = body.get(key, "")
+        if not isinstance(value, str):
+            return None, "sites.error_alerts"
+        value = value.strip()
+        if site_settings_store.validate_value(key, value) is not None:
+            return None, "sites.error_alerts"
+        alert_values[key] = value
+    if site_settings_store.validate_value("alerts_enabled", alerts_enabled) is not None:
+        return None, "sites.error_alerts"
+    if site_settings_store.validate_value("alert_digest_enabled", digest_enabled) is not None:
+        return None, "sites.error_alerts"
+    cleaned.update(alert_values)
+    return cleaned, None
+
+
+@router.post("/data-sources/sites", response_class=HTMLResponse)
+async def sites_create(request: Request):
+    """Register a new site from the admin Data Sources page (P1).
+
+    Session + CSRF POST only. The response always re-renders the Data
+    Sources page (200/4xx) — never a redirect to input — so error text
+    stays on the page that owns the form.
+    """
+    from app.db import site_settings as site_settings_store
+    from app.db.database import writer_transaction
+    from app.db.repositories import ensure_site
+
+    session = _session_or_none(request)
+    body, form_status = await _read_bounded_form(request)
+    if form_status == "too_large":
+        return _sources_page(request, "error.form_too_large", status=413)
+    denied = await _admin_mutation(request, body.get("csrf_token"), session)
+    if denied is not None:
+        return denied
+    assert session is not None
+    cleaned, error = _validate_site_form(body, is_new=True)
+    if cleaned is None:
+        return _sources_page(request, error or "sites.error_site_id", status=400)
+    try:
+        with writer_transaction(request.app.state.db_path) as conn:
+            if site_settings_store.site_exists(conn, cleaned["site_id"]):
+                return _sources_page(request, "sites.error_exists", status=409)
+            ensure_site(
+                conn,
+                site_id=cleaned["site_id"],
+                name=cleaned["name"],
+                hostname=cleaned["hostname"],
+                timezone=cleaned["timezone"],
+                created_at=datetime.now(UTC).isoformat(),
+            )
+            site_settings_store.set_many(
+                conn,
+                cleaned["site_id"],
+                {
+                    "retention_days": cleaned["retention_days"],
+                    "sitemap_enabled": cleaned["sitemap_enabled"],
+                    "sitemap_url": cleaned["sitemap_url"],
+                    "alerts_enabled": cleaned["alerts_enabled"],
+                    "alert_webhook_url": cleaned["alert_webhook_url"],
+                    "alert_webhook_secret": cleaned["alert_webhook_secret"],
+                    "alert_error_rate_pct": cleaned["alert_error_rate_pct"],
+                    "alert_404_count": cleaned["alert_404_count"],
+                    "alert_stale_hours": cleaned["alert_stale_hours"],
+                    "alert_digest_enabled": cleaned["alert_digest_enabled"],
+                },
+            )
+    except ValueError:
+        return _sources_page(request, "sites.error_retention", status=400)
+    return _sources_page(request, None)
+
+
+@router.post("/data-sources/sites/{site_id}", response_class=HTMLResponse)
+async def site_update(request: Request, site_id: str):
+    """Update name/hostname/timezone/retention of one known site (P1).
+
+    Unknown site ids fail with 404 without revealing which ids exist
+    beyond the admin-visible list; validation errors re-render the page
+    with a safe locale key, never the offending value.
+    """
+    from app.db import site_settings as site_settings_store
+    from app.db.database import writer_transaction
+
+    session = _session_or_none(request)
+    body, form_status = await _read_bounded_form(request)
+    if form_status == "too_large":
+        return _sources_page(request, "error.form_too_large", status=413)
+    denied = await _admin_mutation(request, body.get("csrf_token"), session)
+    if denied is not None:
+        return denied
+    assert session is not None
+    cleaned, error = _validate_site_form(body, is_new=False)
+    if cleaned is None:
+        return _sources_page(request, error or "sites.error_name", status=400)
+    try:
+        with writer_transaction(request.app.state.db_path) as conn:
+            if not site_settings_store.site_exists(conn, site_id):
+                return _error_page(request, "sites.error_unknown", 404)
+            conn.execute(
+                "UPDATE sites SET name = ?, hostname = ?, timezone = ? WHERE id = ?",
+                (cleaned["name"], cleaned["hostname"], cleaned["timezone"], site_id),
+            )
+            site_settings_store.set_many(
+                conn,
+                site_id,
+                {
+                    "retention_days": cleaned["retention_days"],
+                    "sitemap_enabled": cleaned["sitemap_enabled"],
+                    "sitemap_url": cleaned["sitemap_url"],
+                    "alerts_enabled": cleaned["alerts_enabled"],
+                    "alert_webhook_url": cleaned["alert_webhook_url"],
+                    "alert_webhook_secret": cleaned["alert_webhook_secret"],
+                    "alert_error_rate_pct": cleaned["alert_error_rate_pct"],
+                    "alert_404_count": cleaned["alert_404_count"],
+                    "alert_stale_hours": cleaned["alert_stale_hours"],
+                    "alert_digest_enabled": cleaned["alert_digest_enabled"],
+                },
+            )
+    except ValueError:
+        return _sources_page(request, "sites.error_retention", status=400)
+    return _sources_page(request, None)
 
 
 def _help_context(request: Request) -> dict:
@@ -3561,10 +3994,8 @@ def _saved_views_context(request: Request, conn, form_error: str | None = None) 
     }
 
 
-async def _saved_view_mutation(
-    request: Request, field_token: object, session
-) -> HTMLResponse | None:
-    """Shared auth + CSRF gate for every saved-view mutation.
+async def _admin_mutation(request: Request, field_token: object, session) -> HTMLResponse | None:
+    """Shared admin session + CSRF gate for every dashboard mutation.
 
     Returns an error response when the session is missing or the
     token is wrong; Bearer [REDACTED] never reach this path because only
@@ -3615,7 +4046,7 @@ async def saved_views_create(request: Request):
     body, form_status = await _read_bounded_form(request)
     if form_status == "too_large":
         return _saved_views_page(request, "error.form_too_large", status=413)
-    denied = await _saved_view_mutation(request, body.get("csrf_token"), session)
+    denied = await _admin_mutation(request, body.get("csrf_token"), session)
     if denied is not None:
         return denied
     assert session is not None
@@ -3647,7 +4078,7 @@ async def saved_views_rename(request: Request, view_id: str):
     body, form_status = await _read_bounded_form(request)
     if form_status == "too_large":
         return _saved_views_page(request, "error.form_too_large", status=413)
-    denied = await _saved_view_mutation(request, body.get("csrf_token"), session)
+    denied = await _admin_mutation(request, body.get("csrf_token"), session)
     if denied is not None:
         return denied
     assert session is not None
@@ -3673,7 +4104,7 @@ async def saved_views_update(request: Request, view_id: str):
     body, form_status = await _read_bounded_form(request)
     if form_status == "too_large":
         return _saved_views_page(request, "error.form_too_large", status=413)
-    denied = await _saved_view_mutation(request, body.get("csrf_token"), session)
+    denied = await _admin_mutation(request, body.get("csrf_token"), session)
     if denied is not None:
         return denied
     assert session is not None
@@ -3704,7 +4135,7 @@ async def saved_views_delete(request: Request, view_id: str):
     body, form_status = await _read_bounded_form(request)
     if form_status == "too_large":
         return _saved_views_page(request, "error.form_too_large", status=413)
-    denied = await _saved_view_mutation(request, body.get("csrf_token"), session)
+    denied = await _admin_mutation(request, body.get("csrf_token"), session)
     if denied is not None:
         return denied
     assert session is not None

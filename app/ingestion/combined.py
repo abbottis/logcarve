@@ -64,7 +64,13 @@ AUTO = "auto"
 CUSTOM = "custom"
 PRESETS = (NGINX_COMBINED, APACHE_COMBINED)
 T1A_PRESETS = (COMMON, APACHE_VHOST_COMBINED, NGINX_EXTENDED)
-RESOLVABLE_FORMATS = PRESETS + T1A_PRESETS + (AUTO, CUSTOM)
+# Structured JSON access logs (P2a). The grammars live in
+# app.ingestion.json_presets; the IDs are registered here so source
+# configuration, autodetect and accounting share one allowlist.
+CADDY_JSON = "caddy_json"
+TRAEFIK_JSON = "traefik_json"
+P2_PRESETS = (CADDY_JSON, TRAEFIK_JSON)
+RESOLVABLE_FORMATS = PRESETS + T1A_PRESETS + P2_PRESETS + (AUTO, CUSTOM)
 
 
 @dataclass(frozen=True)
@@ -858,6 +864,21 @@ def parse_line(
             return (item, None)
         return item
 
+    if format_id in P2_PRESETS:
+        from app.ingestion.json_presets import parse_json_line
+
+        return parse_json_line(
+            raw,
+            source_id=source_id,
+            format_id=format_id,
+            hmac_key=hmac_key,
+            line_number=line_number,
+            byte_offset=byte_offset,
+            file_dev=file_dev,
+            file_ino=file_ino,
+            limits=limits,
+            capture_original=capture_original,
+        )
     try:
         pattern = _PRESET_RES[format_id]
     except KeyError:

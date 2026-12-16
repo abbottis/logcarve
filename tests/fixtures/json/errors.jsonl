@@ -1,0 +1,5 @@
+{"ts": "2026-10-28T10:15:33Z", "level": "error", "message": "upstream prematurely closed connection"}
+{"ts": "2026-10-28T10:20:33Z", "level": "error", "message": "late error outside the correlation window"}
+{"ts": "2026-10-28T10:15:35Z", "level": "WARN", "message": "retrying upstream with password=hunter2 in query"}
+{"ts": "2026-10-28T10:15:36Z", "level": "fatal", "message": "unknown level rejects the line"}
+not json at all

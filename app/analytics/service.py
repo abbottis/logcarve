@@ -1363,6 +1363,104 @@ def error_groups(
     }
 
 
+#: Reconciliation list caps: bounded display/API payloads with
+#: explicit truncation flags; totals always cover the full sets.
+RECONCILE_LIST_CAP = 500
+RECONCILE_PATH_CAP = 100_000
+
+
+def reconcile_sitemap(
+    conn: sqlite3.Connection, site_id: str, rules: list[Rule]
+) -> dict[str, object]:
+    """Sitemap vs observed-path reconciliation for one site (P4).
+
+    Compares the latest successful snapshot against every distinct
+    logged path of the site (all imported data — the report names this
+    coverage explicitly). ``never_crawled`` holds snapshot paths with
+    no logged request; ``missing_from_sitemap`` holds logged paths
+    absent from the snapshot; ``error_paths``/``redirect_paths`` hold
+    snapshot paths whose latest observed status is 4xx-5xx/3xx, each
+    with that status and the classifier traffic split. Lists are
+    capped; totals are exact. No snapshot means no claims: the report
+    carries ``snapshot: None`` and empty lists.
+    """
+    from app.db import sitemaps as _snapshots
+
+    snapshot = _snapshots.latest_snapshot(conn, site_id)
+    if snapshot is None:
+        return {
+            "site_id": site_id,
+            "snapshot": None,
+            "never_crawled": [],
+            "never_crawled_total": 0,
+            "never_crawled_truncated": False,
+            "missing_from_sitemap": [],
+            "missing_from_sitemap_total": 0,
+            "missing_from_sitemap_truncated": False,
+            "error_paths": [],
+            "redirect_paths": [],
+            "coverage": {
+                "sitemap_urls": 0,
+                "logged_paths": 0,
+                "logged_paths_truncated": False,
+                "window": "all imported data for the site",
+            },
+        }
+    snapshot_paths = _snapshots.snapshot_urls(conn, int(snapshot["id"]))
+    logged_paths, logged_truncated = queries.distinct_request_paths(
+        conn, site_id=site_id, limit=RECONCILE_PATH_CAP
+    )
+    logged_set = set(logged_paths)
+    snapshot_set = set(snapshot_paths)
+    never = sorted(snapshot_set - logged_set)
+    missing = sorted(logged_set - snapshot_set)
+    clf = build_classifier(list(rules))
+    traffic_case, traffic_params = queries.traffic_case_sql(clf)
+    facts = queries.sitemap_path_facts(
+        conn,
+        site_id=site_id,
+        paths=sorted(snapshot_set & logged_set),
+        traffic_case=traffic_case,
+        traffic_params=traffic_params,
+    )
+    errors: list[dict[str, object]] = []
+    redirects: list[dict[str, object]] = []
+    for path in sorted(facts):
+        status = int(facts[path]["latest_status"])
+        entry = {
+            "path": path,
+            "latest_status": status,
+            "traffic": facts[path]["traffic"],
+        }
+        if 400 <= status <= 599:
+            errors.append(entry)
+        elif 300 <= status <= 399:
+            redirects.append(entry)
+    return {
+        "site_id": site_id,
+        "snapshot": snapshot,
+        "never_crawled": never[:RECONCILE_LIST_CAP],
+        "never_crawled_total": len(never),
+        "never_crawled_truncated": len(never) > RECONCILE_LIST_CAP,
+        "missing_from_sitemap": missing[:RECONCILE_LIST_CAP],
+        "missing_from_sitemap_total": len(missing),
+        "missing_from_sitemap_truncated": len(missing) > RECONCILE_LIST_CAP,
+        "error_paths": errors[:RECONCILE_LIST_CAP],
+        "error_paths_total": len(errors),
+        "error_paths_truncated": len(errors) > RECONCILE_LIST_CAP,
+        "redirect_paths": redirects[:RECONCILE_LIST_CAP],
+        "redirect_paths_total": len(redirects),
+        "redirect_paths_truncated": len(redirects) > RECONCILE_LIST_CAP,
+        "coverage": {
+            "sitemap_urls": len(snapshot_paths),
+            "sitemap_truncated": bool(snapshot.get("truncated", False)),
+            "logged_paths": len(logged_paths),
+            "logged_paths_truncated": logged_truncated,
+            "window": "all imported data for the site",
+        },
+    }
+
+
 def bot_table(
     conn: sqlite3.Connection, query: BotTableQuery, rules: list[Rule]
 ) -> dict[str, object]:
@@ -1524,6 +1622,60 @@ def bot_detail(
     }
 
 
+def attach_bot_verification(
+    conn: sqlite3.Connection,
+    items: list[dict],
+    rules: list[Rule],
+) -> None:
+    """Attach per-row bot-verification badges from the P3 verdict cache.
+
+    Mutates ``items``: rows whose ``rule_id`` names a bot rule gain
+    ``bot_verification`` (``status/provider/method/checked_at``) when
+    an unexpired verdict exists for their pseudonym, else ``None``.
+    ``verified`` requires verdict ``verified`` AND provider agreement
+    with the claiming rule; a provider mismatch degrades to
+    ``unverified`` (contradiction, never proof of spoofing).
+    ``check_unavailable`` passes through unchanged. Missing table or
+    missing rule keeps the row badge-less.
+    """
+    from app.db import bot_verify_cache as _verify_cache
+
+    if not items:
+        return
+    now_iso = datetime.now(UTC).isoformat()
+    pseudonyms = sorted(
+        {str(item["client_pseudonym"]) for item in items if item.get("client_pseudonym")}
+    )
+    if not pseudonyms:
+        return
+    try:
+        cached = _verify_cache.get_many(conn, pseudonyms, now_iso=now_iso)
+    except Exception:  # noqa: BLE001 - verification never breaks analytics
+        return
+    providers = {rule.id: (rule.provider or "") for rule in rules}
+    for item in items:
+        item["bot_verification"] = None
+        rule_id = item.get("rule_id")
+        if not rule_id:
+            continue
+        entry = cached.get(str(item.get("client_pseudonym", "")))
+        if entry is None:
+            continue
+        claimed = str(providers.get(str(rule_id), "")).lower()
+        if entry["verdict"] == "verified" and entry["provider"] == claimed and claimed:
+            status = "verified"
+        elif entry["verdict"] == "check_unavailable":
+            status = "check_unavailable"
+        else:
+            status = "unverified"
+        item["bot_verification"] = {
+            "status": status,
+            "provider": entry["provider"],
+            "method": entry["method"],
+            "checked_at": entry["checked_at"],
+        }
+
+
 def request_explorer(
     conn: sqlite3.Connection, query: ExplorerQuery, rules: list[Rule]
 ) -> dict[str, object]:
@@ -1537,6 +1689,7 @@ def request_explorer(
     clf = _classifier_for(query.filt, rules)
     assert clf is not None
     items, total = queries.request_rows(conn, query, clf)
+    attach_bot_verification(conn, items, rules)
     return {
         "site_id": query.filt.site_id,
         "time_range": _window_dict(query.filt),

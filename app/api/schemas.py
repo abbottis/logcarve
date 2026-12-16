@@ -142,8 +142,16 @@ class BotDetailResponse(BaseModel):
     limitations: list[str]
 
 
+class BotVerificationOut(BaseModel):
+    status: str
+    provider: str
+    method: str
+    checked_at: str
+
+
 class ExplorerRowOut(BaseModel):
     ts_utc: str
+    bot_verification: BotVerificationOut | None = None
     method: str
     path: str
     status: int
@@ -348,6 +356,62 @@ class ErrorsResponse(BaseModel):
     total_groups: int
     limit: int
     offset: int
+    coverage: dict[str, object]
+
+
+class SitemapSnapshotOut(BaseModel):
+    sitemap_url: str
+    fetched_at: str
+    url_count: int
+    truncated: bool
+
+
+class SitemapPathIssueOut(BaseModel):
+    path: str
+    latest_status: int
+    traffic: dict[str, int]
+
+
+class AlertStateOut(BaseModel):
+    rule_id: str
+    state: str
+    first_fired_at: str
+    last_fired_at: str
+    detail: dict[str, object] = {}
+
+
+class AlertStatesResponse(BaseModel):
+    site_id: str
+    states: list[AlertStateOut]
+
+
+class AlertEventOut(BaseModel):
+    rule_id: str
+    kind: str
+    at: str
+    summary: dict[str, object] = {}
+
+
+class AlertHistoryResponse(BaseModel):
+    site_id: str
+    events: list[AlertEventOut]
+
+
+class SitemapReconciliationResponse(BaseModel):
+    site_id: str
+    snapshot: SitemapSnapshotOut | None
+    never_crawled: list[str]
+    never_crawled_total: int
+    never_crawled_truncated: bool
+    missing_from_sitemap: list[str]
+    missing_from_sitemap_total: int
+    missing_from_sitemap_truncated: bool
+    error_paths: list[SitemapPathIssueOut]
+    error_paths_total: int
+    error_paths_truncated: bool
+    redirect_paths: list[SitemapPathIssueOut]
+    redirect_paths_total: int
+    redirect_paths_truncated: bool
     coverage: dict[str, object]
 
 

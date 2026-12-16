@@ -29,7 +29,7 @@ CSRF_HEADER = "X-CSRF-Token"
 #: or partially applied upgrade) is still not ready. This is a cheap
 #: explicit preflight (version row, table list, two column sets), never
 #: a full integrity scan, and it creates no files.
-SUPPORTED_SCHEMA_VERSION = 9
+SUPPORTED_SCHEMA_VERSION = 14
 _READINESS_TABLES = frozenset(
     {
         "schema_migrations",
@@ -45,10 +45,36 @@ _READINESS_TABLES = frozenset(
         # instead of failing allowance checks per request.
         "runtime_allowance",
         "runtime_holds",
+        # Per-site settings (P1 multi-site, migration 0010): the
+        # Data Sources admin UI and per-site retention read this
+        # table, so a store upgraded only to 9 stays not ready
+        # instead of failing per-site reads per request.
+        "site_settings",
+        # Optional error-log correlation (P2b, migration 0011): the
+        # explorer reads these tables for 5xx candidates, so a store
+        # upgraded only to 10 stays not ready instead of failing
+        # candidate reads per request.
+        "error_imports",
+        "error_events",
+        # Verified bot identity (P3, migration 0012): the explorer
+        # attaches per-row badges from this cache, so a store upgraded
+        # only to 11 stays not ready instead of failing badge reads.
+        "bot_verification_cache",
+        # Sitemap reconciliation (P4, migration 0013): the explorer
+        # page and the analytics API read these tables, so a store
+        # upgraded only to 12 stays not ready instead of failing
+        # snapshot reads per request.
+        "sitemap_snapshots",
+        "sitemap_urls",
+        # Alerting (P5, migration 0014): evaluation and the alerts
+        # API read state/history tables, so a store upgraded only
+        # to 13 stays not ready instead of failing alert reads.
+        "alert_states",
+        "alert_events",
     }
 )
 #: Per-table columns the current query/export paths actually require. A
-#: store that reports migration MAX 9 but misses any of these (a
+#: store that reports migration MAX 14 but misses any of these (a
 #: spoofed MAX row or a partially applied upgrade) is still not ready:
 #: without the check it would report ready and then fail analytic
 #: queries. This stays a cheap explicit read-only schema check (table

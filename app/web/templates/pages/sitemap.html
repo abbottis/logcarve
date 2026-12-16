@@ -1,0 +1,98 @@
+{% set active = "sitemap" %}
+{% extends "base.html" %}
+{% block title %}{{ t("sitemap.title") }} — {{ site }}{% endblock %}
+{% block content %}
+<div class="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+  <h1 class="text-2xl font-semibold">{{ t("sitemap.title") }}</h1>
+</div>
+{% if form_error %}
+<p class="alert alert-error mb-4 max-w-3xl text-sm" role="alert">{{ t(form_error) }}</p>
+{% endif %}
+<p class="mb-4 max-w-3xl text-sm text-base-content/70">{{ t("sitemap.coverage_note") }}</p>
+<div class="grid gap-6 xl:grid-cols-2">
+  <section class="card bg-base-100 shadow" aria-labelledby="sm-snap-h">
+    <div class="card-body">
+      <h2 id="sm-snap-h" class="card-title text-base">{{ t("sitemap.snapshot_title") }}</h2>
+      {% if report.snapshot %}
+      <dl class="grid max-w-md grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+        <dt class="text-base-content/70">{{ t("sitemap.field_url") }}</dt>
+        <dd class="tech break-all">{{ report.snapshot.sitemap_url }}</dd>
+        <dt class="text-base-content/70">{{ t("sitemap.field_fetched") }}</dt>
+        <dd>{{ report.snapshot.fetched_at }}</dd>
+        <dt class="text-base-content/70">{{ t("sitemap.field_urls") }}</dt>
+        <dd>{{ report.snapshot.url_count }}{% if report.snapshot.truncated %} — {{ t("sitemap.truncated") }}{% endif %}</dd>
+        <dt class="text-base-content/70">{{ t("sitemap.field_logged") }}</dt>
+        <dd>{{ report.coverage.logged_paths }}{% if report.coverage.logged_paths_truncated %} — {{ t("sitemap.truncated") }}{% endif %}</dd>
+      </dl>
+      {% else %}
+      <p class="text-sm text-base-content/70">{{ t("sitemap.no_snapshot") }}</p>
+      {% endif %}
+      {% if sitemap_configured %}
+      <form method="post" action="/sitemap/refresh?site={{ site }}" class="mt-4">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn btn-primary btn-sm">{{ t("sitemap.refresh") }}</button>
+      </form>
+      {% elif sitemap_enabled %}
+      <p class="alert alert-warning mt-4 max-w-3xl text-sm" role="note">{{ t("sitemap.no_url") }}</p>
+      {% else %}
+      <p class="alert alert-warning mt-4 max-w-3xl text-sm" role="note">{{ t("sitemap.disabled") }}</p>
+      {% endif %}
+    </div>
+  </section>
+  <section class="card bg-base-100 shadow" aria-labelledby="sm-never-h">
+    <div class="card-body">
+      <h2 id="sm-never-h" class="card-title text-base">{{ t("sitemap.never_crawled") }} ({{ report.never_crawled_total }})</h2>
+      {% if report.never_crawled %}
+      <ul class="tech max-h-96 space-y-1 overflow-auto text-sm">
+        {% for path in report.never_crawled %}
+        <li class="break-all">{{ path }}</li>
+        {% endfor %}
+      </ul>
+      {% if report.never_crawled_truncated %}
+      <p class="text-xs text-base-content/70">{{ t("sitemap.truncated") }}</p>
+      {% endif %}
+      {% else %}
+      <p class="text-sm text-base-content/70">{{ t("sitemap.empty") }}</p>
+      {% endif %}
+    </div>
+  </section>
+  <section class="card bg-base-100 shadow" aria-labelledby="sm-missing-h">
+    <div class="card-body">
+      <h2 id="sm-missing-h" class="card-title text-base">{{ t("sitemap.missing_from_sitemap") }} ({{ report.missing_from_sitemap_total }})</h2>
+      {% if report.missing_from_sitemap %}
+      <ul class="tech max-h-96 space-y-1 overflow-auto text-sm">
+        {% for path in report.missing_from_sitemap %}
+        <li class="break-all">{{ path }}</li>
+        {% endfor %}
+      </ul>
+      {% if report.missing_from_sitemap_truncated %}
+      <p class="text-xs text-base-content/70">{{ t("sitemap.truncated") }}</p>
+      {% endif %}
+      {% else %}
+      <p class="text-sm text-base-content/70">{{ t("sitemap.empty") }}</p>
+      {% endif %}
+    </div>
+  </section>
+  <section class="card bg-base-100 shadow" aria-labelledby="sm-errors-h">
+    <div class="card-body">
+      <h2 id="sm-errors-h" class="card-title text-base">{{ t("sitemap.error_paths") }} ({{ report.error_paths_total }}) · {{ t("sitemap.redirect_paths") }} ({{ report.redirect_paths_total }})</h2>
+      {% if report.error_paths or report.redirect_paths %}
+      <table class="table table-sm">
+        <caption class="sr-only">{{ t("sitemap.error_paths") }}</caption>
+        <thead><tr><th scope="col">{{ t("table.path") }}</th><th scope="col">{{ t("table.status") }}</th><th scope="col">{{ t("sitemap.traffic_split") }}</th></tr></thead>
+        <tbody>
+          {% for item in report.error_paths + report.redirect_paths %}
+          <tr><td class="tech break-all">{{ item.path }}</td><td>{{ item.latest_status }}</td><td class="tech">{% for bucket, count in item.traffic.items() %}{{ bucket }}: {{ count }}{% if not loop.last %}, {% endif %}{% endfor %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if report.error_paths_truncated or report.redirect_paths_truncated %}
+      <p class="text-xs text-base-content/70">{{ t("sitemap.truncated") }}</p>
+      {% endif %}
+      {% else %}
+      <p class="text-sm text-base-content/70">{{ t("sitemap.empty") }}</p>
+      {% endif %}
+    </div>
+  </section>
+</div>
+{% endblock %}

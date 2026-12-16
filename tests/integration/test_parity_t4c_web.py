@@ -525,7 +525,15 @@ def test_locale_keys_cover_all_product_strings():
     # Literal keys must all exist; trailing prefixes are dynamic
     # families covered member-by-member below (traffic buckets,
     # status classes, weekdays, comparison metrics).
-    dynamic = {"filter.class_", "overview.weekday_", "traffic."}
+    dynamic = {
+        "filter.class_",
+        "overview.weekday_",
+        "traffic.",
+        "bots.verify.",
+        "alerts.rule_",
+        "alerts.state_",
+        "alerts.kind_",
+    }
     missing = sorted(key for key in _used_keys() if key not in catalog and key not in dynamic)
     assert missing == [], missing
     from app.analytics.service import TRAFFIC_BUCKETS
@@ -546,6 +554,27 @@ def test_locale_keys_cover_all_product_strings():
         "requests_per_hour",
     ):
         assert f"compare.metric_{metric}" in catalog, metric
+    for status in ("verified", "unverified", "check_unavailable"):
+        assert f"bots.verify.{status}" in catalog, status
+    assert "bots.verify.hint" in catalog
+    for rule_id in (
+        "error_rate",
+        "not_found_spike",
+        "new_ai_crawler",
+        "stale_data",
+        "digest",
+    ):
+        assert f"alerts.rule_{rule_id}" in catalog, rule_id
+    for state in ("new", "ongoing", "resolved"):
+        assert f"alerts.state_{state}" in catalog, state
+    for kind in (
+        "fired",
+        "resolved",
+        "notify_failed",
+        "digest_sent",
+        "digest_failed",
+    ):
+        assert f"alerts.kind_{kind}" in catalog, kind
     # Variable-carried keys (detail/error states) resolve to fixed keys.
     for key in (
         "journeys.detail_not_found",

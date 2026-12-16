@@ -46,7 +46,7 @@ def test_readyz_accepts_upgraded_store(tmp_path):
     body = response.json()
     assert body["ready"] is True
     assert body["database"] == "ok"
-    assert body["schema_version"] == SUPPORTED_SCHEMA_VERSION == 9
+    assert body["schema_version"] == SUPPORTED_SCHEMA_VERSION == 14
     assert response.headers["X-Request-ID"]
 
 
@@ -79,7 +79,7 @@ def test_readyz_rejects_structurally_incomplete_store(tmp_path):
 
 
 def test_readyz_rejects_forged_max_missing_query_columns(tmp_path):
-    """A forged MAX-9 missing cache/timing/version columns stays not ready."""
+    """A forged MAX-12 missing cache/timing/version columns stays not ready."""
     db = tmp_path / "t.db"
     _seeded_db(db)
     conn = sqlite3.connect(db)
@@ -110,12 +110,12 @@ def test_readyz_rejects_outdated_migration_version(tmp_path):
     _seeded_db(db)
     conn = sqlite3.connect(db)
     try:
-        conn.execute("DELETE FROM schema_migrations WHERE version = 9")
+        conn.execute("DELETE FROM schema_migrations WHERE version = 14")
         conn.commit()
         max_version = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
     finally:
         conn.close()
-    assert max_version == 8
+    assert max_version == 13
     client = TestClient(_app(db), raise_server_exceptions=False)
     _login(client)
     response = client.get("/readyz")
@@ -123,8 +123,84 @@ def test_readyz_rejects_outdated_migration_version(tmp_path):
     assert response.json()["code"] == "not_ready"
 
 
-def test_readyz_rejects_max9_missing_runtime_tables(tmp_path):
-    """A MAX-9 store without the migration-0009 runtime tables stays not ready."""
+def test_readyz_rejects_max12_missing_site_settings(tmp_path):
+    """A MAX-12 store without the migration-0010 site_settings table stays not ready."""
+    db = tmp_path / "t.db"
+    _seeded_db(db)
+    conn = sqlite3.connect(db)
+    try:
+        conn.execute("DROP TABLE site_settings")
+        conn.commit()
+        max_version = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
+    finally:
+        conn.close()
+    assert max_version == SUPPORTED_SCHEMA_VERSION
+    conn = connect(db, read_only=True)
+    try:
+        supported, version = schema_supported(conn)
+    finally:
+        conn.close()
+    assert supported is False and version == SUPPORTED_SCHEMA_VERSION
+    client = TestClient(_app(db), raise_server_exceptions=False)
+    _login(client)
+    response = client.get("/readyz")
+    assert response.status_code == 503, response.text
+    assert response.json()["code"] == "not_ready"
+
+
+def test_readyz_rejects_max12_missing_error_tables(tmp_path):
+    """A MAX-12 store without the migration-0011 error tables stays not ready."""
+    db = tmp_path / "t.db"
+    _seeded_db(db)
+    conn = sqlite3.connect(db)
+    try:
+        conn.execute("DROP TABLE error_events")
+        conn.execute("DROP TABLE error_imports")
+        conn.commit()
+        max_version = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
+    finally:
+        conn.close()
+    assert max_version == SUPPORTED_SCHEMA_VERSION
+    conn = connect(db, read_only=True)
+    try:
+        supported, version = schema_supported(conn)
+    finally:
+        conn.close()
+    assert supported is False and version == SUPPORTED_SCHEMA_VERSION
+    client = TestClient(_app(db), raise_server_exceptions=False)
+    _login(client)
+    response = client.get("/readyz")
+    assert response.status_code == 503, response.text
+    assert response.json()["code"] == "not_ready"
+
+
+def test_readyz_rejects_max12_missing_verify_cache(tmp_path):
+    """A MAX-12 store without the migration-0012 verify cache stays not ready."""
+    db = tmp_path / "t.db"
+    _seeded_db(db)
+    conn = sqlite3.connect(db)
+    try:
+        conn.execute("DROP TABLE bot_verification_cache")
+        conn.commit()
+        max_version = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
+    finally:
+        conn.close()
+    assert max_version == SUPPORTED_SCHEMA_VERSION
+    conn = connect(db, read_only=True)
+    try:
+        supported, version = schema_supported(conn)
+    finally:
+        conn.close()
+    assert supported is False and version == SUPPORTED_SCHEMA_VERSION
+    client = TestClient(_app(db), raise_server_exceptions=False)
+    _login(client)
+    response = client.get("/readyz")
+    assert response.status_code == 503, response.text
+    assert response.json()["code"] == "not_ready"
+
+
+def test_readyz_rejects_max12_missing_runtime_tables(tmp_path):
+    """A MAX-12 store without the migration-0009 runtime tables stays not ready."""
     db = tmp_path / "t.db"
     _seeded_db(db)
     conn = sqlite3.connect(db)
@@ -149,8 +225,60 @@ def test_readyz_rejects_max9_missing_runtime_tables(tmp_path):
     assert response.json()["code"] == "not_ready"
 
 
-def test_schema8_upgrades_to_9_with_data_preserved(tmp_path):
-    """An 8-store migrates to 9 in place: rows survive, MAX becomes 9."""
+def test_readyz_rejects_max13_missing_sitemap_tables(tmp_path):
+    """A MAX-13 store without the migration-0013 sitemap tables stays not ready."""
+    db = tmp_path / "t.db"
+    _seeded_db(db)
+    conn = sqlite3.connect(db)
+    try:
+        conn.execute("DROP TABLE sitemap_urls")
+        conn.execute("DROP TABLE sitemap_snapshots")
+        conn.commit()
+        max_version = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
+    finally:
+        conn.close()
+    assert max_version == SUPPORTED_SCHEMA_VERSION
+    conn = connect(db, read_only=True)
+    try:
+        supported, version = schema_supported(conn)
+    finally:
+        conn.close()
+    assert supported is False and version == SUPPORTED_SCHEMA_VERSION
+    client = TestClient(_app(db), raise_server_exceptions=False)
+    _login(client)
+    response = client.get("/readyz")
+    assert response.status_code == 503, response.text
+    assert response.json()["code"] == "not_ready"
+
+
+def test_readyz_rejects_max14_missing_alert_tables(tmp_path):
+    """A MAX-14 store without the migration-0014 alert tables stays not ready."""
+    db = tmp_path / "t.db"
+    _seeded_db(db)
+    conn = sqlite3.connect(db)
+    try:
+        conn.execute("DROP TABLE alert_events")
+        conn.execute("DROP TABLE alert_states")
+        conn.commit()
+        max_version = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
+    finally:
+        conn.close()
+    assert max_version == SUPPORTED_SCHEMA_VERSION
+    conn = connect(db, read_only=True)
+    try:
+        supported, version = schema_supported(conn)
+    finally:
+        conn.close()
+    assert supported is False and version == SUPPORTED_SCHEMA_VERSION
+    client = TestClient(_app(db), raise_server_exceptions=False)
+    _login(client)
+    response = client.get("/readyz")
+    assert response.status_code == 503, response.text
+    assert response.json()["code"] == "not_ready"
+
+
+def test_schema13_upgrades_to_14_with_data_preserved(tmp_path):
+    """A 13-store migrates to 14 in place: rows survive, MAX becomes 14."""
     db = tmp_path / "t.db"
     _seeded_db(db)
     with writer_transaction(db) as conn:
@@ -158,11 +286,11 @@ def test_schema8_upgrades_to_9_with_data_preserved(tmp_path):
             "INSERT INTO admin_settings (key, value, updated_at) VALUES (?, ?, ?)",
             ("ai.provider", "openai", "2026-11-02T00:00:00+00:00"),
         )
-        conn.execute("DELETE FROM schema_migrations WHERE version = 9")
-        conn.execute("DROP TABLE runtime_holds")
-        conn.execute("DROP TABLE runtime_allowance")
+        conn.execute("DELETE FROM schema_migrations WHERE version = 14")
+        conn.execute("DROP TABLE alert_events")
+        conn.execute("DROP TABLE alert_states")
     result = migrate(db)
-    assert result.applied == (9,)
+    assert result.applied == (14,)
     conn = connect(db, read_only=True)
     try:
         supported, version = schema_supported(conn)
@@ -171,13 +299,13 @@ def test_schema8_upgrades_to_9_with_data_preserved(tmp_path):
         ).fetchone()[0]
     finally:
         conn.close()
-    assert (supported, version) == (True, 9)
+    assert (supported, version) == (True, 14)
     assert kept == "openai"
     client = TestClient(_app(db), raise_server_exceptions=False)
     _login(client)
     response = client.get("/readyz")
     assert response.status_code == 200, response.text
-    assert response.json()["schema_version"] == 9
+    assert response.json()["schema_version"] == 14
 
 
 def test_readyz_missing_store_creates_no_file(tmp_path):

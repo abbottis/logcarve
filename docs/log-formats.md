@@ -122,3 +122,57 @@ Timing extensions are later work: Nginx seconds → milliseconds; Apache `%D` mi
   (including sums beyond int64) stay exact end to end — never via
   float, never a database overflow error. Stored per-row values are
   unaffected (still nullable int64).
+
+## P2a structured JSON presets (2026-12-16, JF-01/JF-02)
+
+- `caddy_json`: Caddy `http.log.access` handled-request objects, one
+  per line. Mapped subset: `ts` epoch seconds (int/float, fixed to
+  microsecond precision), `request.method/host/uri/proto`,
+  `request.headers` (`User-Agent`/`Referer` first values),
+  `request.client_ip` (fallback `remote_ip`), `status`, `size`,
+  `duration` seconds (float). Documented nesting ceiling is the
+  `request`/`headers` levels; deeper structures are ignored, never
+  traversed.
+- `traefik_json`: Traefik Common Log Format JSON objects, one per
+  line. Mapped subset: `StartUTC` RFC3339, `ClientHost`,
+  `RequestMethod`, `RequestPath`, `RequestProtocol`,
+  `RequestHost` (fallback `RequestAddr` host part),
+  `DownstreamStatus`, `DownstreamContentSize`, `Duration`
+  nanoseconds, `TLSVersion`. No User-Agent/Referer exists in this
+  shape: both stay `None` (absent, never invented).
+- Both reuse the shared Combined normalization, privacy and
+  rejection machinery: HMAC pseudonyms, discarded query values,
+  minimized Referers, masked secrets, nullable measured timing
+  (`duration` seconds / `Duration` nanoseconds → milliseconds;
+  absent stays `None`, present-but-invalid rejects with
+  `invalid_timing`). `size` integers follow the same
+  `0..2**63 - 1` domain (`invalid_bytes`); structural problems
+  (non-object JSON, missing request block, bad client identity)
+  reject as `malformed_line`. Diagnostics are fixed
+  `<withheld>:<reason>` markers only.
+- `auto` resolution scores both presets disjointly from the text
+  grammars; fixtures live in `tests/fixtures/json/` with
+  independently expected values. No error-log compatibility claim
+  is made by this slice (error correlation follows as the next
+  slice).
+
+## P2b error-log envelope (2026-12-16, JF-05)
+
+- Narrow JSONL envelope, one object per line, imported with
+  `import-errors --source-id ID --site-id SITE --root ROOT
+  --path REL`: `{"ts": "<strict ISO-8601>", "level":
+  "debug|info|warn|warning|error|critical", "message": "<1..4000
+  chars>"}`. This is not a native Nginx/Apache/Caddy/Traefik
+  error-log grammar — those need their own fixture suites before
+  any claim. Unknown keys are ignored, never stored.
+- Messages are control-stripped and secret-masked at parse time,
+  bounded to 4000 chars (`oversized_field`); structural problems
+  reuse `malformed_line`/`invalid_time` with withheld diagnostics.
+  Entries pair with an existing access source of the same site
+  (mismatch fails before any write) and replay idempotently; the
+  Requests explorer shows same-site entries within ±60 s of a 5xx
+  request as candidates (never causation), admin-UI-only.
+- Error messages never reach the external API, exports, model
+  tools or error responses; per-site retention deletes them with
+  the same cutoff as access rows. Fixture:
+  `tests/fixtures/json/errors.jsonl`.

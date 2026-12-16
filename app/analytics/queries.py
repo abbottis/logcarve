@@ -1080,6 +1080,168 @@ def scoped_path_count(
     )
 
 
+def distinct_request_paths(
+    conn: sqlite3.Connection, *, site_id: str, limit: int
+) -> tuple[list[str], bool]:
+    """Distinct logged paths for a site; ``(paths, truncated)``.
+
+    Paths keep their stored normalized form (query already discarded
+    at import). The ``limit + 1`` probe reports truncation honestly
+    instead of silently capping.
+    """
+    rows = conn.execute(
+        "SELECT DISTINCT path FROM requests WHERE site_id = ? LIMIT ?",
+        (site_id, limit + 1),
+    ).fetchall()
+    paths = sorted(row[0] for row in rows)
+    if len(paths) > limit:
+        return paths[:limit], True
+    return paths, False
+
+
+def sitemap_path_facts(
+    conn: sqlite3.Connection,
+    *,
+    site_id: str,
+    paths: list[str],
+    traffic_case: str,
+    traffic_params: list[object],
+    chunk: int = 500,
+) -> dict[str, dict[str, int]]:
+    """Latest status plus traffic split per sitemap path (chunked, bounded).
+
+    Returns ``{path: {"latest_status": int, "traffic": {bucket: count}}}``
+    using the caller's classifier CASE (real bucket names like
+    ``claimed_bot``/``browser`` — never invented labels). Paths with
+    no logged request are absent — callers treat absence as "never
+    crawled", never as zero.
+    """
+    facts: dict[str, dict[str, object]] = {}
+    for offset in range(0, len(paths), chunk):
+        group = paths[offset : offset + chunk]
+        placeholders = ",".join(["?"] * len(group))
+        latest = conn.execute(
+            "SELECT path, status FROM (SELECT path, status,"
+            " ROW_NUMBER() OVER (PARTITION BY path ORDER BY ts_utc DESC, id DESC) AS rn"
+            " FROM requests WHERE site_id = ? AND path IN (" + placeholders + "))"
+            " WHERE rn = 1",
+            [site_id, *group],
+        ).fetchall()
+        for path, status in latest:
+            facts[path] = {"latest_status": int(status), "traffic": {}}
+        # NOTE: CASE-expression parameters bind in textual order, and
+        # the CASE text appears twice (SELECT plus GROUP BY), so its
+        # params are supplied twice around the site/group values.
+        split = conn.execute(
+            "SELECT path, " + traffic_case + ", COUNT(*) FROM requests"
+            " WHERE site_id = ? AND path IN (" + placeholders + ")"
+            " GROUP BY path, " + traffic_case,
+            [*traffic_params, site_id, *group, *traffic_params],
+        ).fetchall()
+        for path, bucket, count in split:
+            entry = facts.setdefault(path, {"latest_status": 0, "traffic": {}})
+            traffic = entry["traffic"]
+            assert isinstance(traffic, dict)
+            traffic[str(bucket)] = traffic.get(str(bucket), 0) + int(count)
+    return facts
+
+
+def window_status_counts(
+    conn: sqlite3.Connection, *, site_id: str, since_ts: str, until_ts: str
+) -> dict[str, int]:
+    """Request counts per status class in a half-open UTC window (P5).
+
+    Keys are the ``STATUS_CLASSES`` names plus ``"total"``. ISO-8601
+    bounds compare lexicographically, matching :func:`_base_where`.
+    """
+    row = conn.execute(
+        "SELECT COUNT(*),"
+        " COUNT(CASE WHEN status BETWEEN 200 AND 299 THEN 1 END),"
+        " COUNT(CASE WHEN status BETWEEN 300 AND 399 THEN 1 END),"
+        " COUNT(CASE WHEN status BETWEEN 400 AND 499 THEN 1 END),"
+        " COUNT(CASE WHEN status BETWEEN 500 AND 599 THEN 1 END)"
+        " FROM requests WHERE site_id = ? AND ts_utc >= ? AND ts_utc < ?",
+        (site_id, since_ts, until_ts),
+    ).fetchone()
+    total, ok, redirect, client_err, server_err = (int(v or 0) for v in row)
+    return {
+        "total": total,
+        "2xx": ok,
+        "3xx": redirect,
+        "4xx": client_err,
+        "5xx": server_err,
+    }
+
+
+def window_404_count(
+    conn: sqlite3.Connection, *, site_id: str, since_ts: str, until_ts: str
+) -> int:
+    """Exact 404 rows in a half-open UTC window (P5)."""
+    row = conn.execute(
+        "SELECT COUNT(*) FROM requests"
+        " WHERE site_id = ? AND status = 404 AND ts_utc >= ? AND ts_utc < ?",
+        (site_id, since_ts, until_ts),
+    ).fetchone()
+    return int(row[0])
+
+
+def latest_request_ts(conn: sqlite3.Connection, *, site_id: str) -> str | None:
+    """Newest stored request instant for a site, else None (P5)."""
+    row = conn.execute("SELECT MAX(ts_utc) FROM requests WHERE site_id = ?", (site_id,)).fetchone()
+    return row[0] if row and row[0] else None
+
+
+def latest_completed_import_at(conn: sqlite3.Connection, *, site_id: str) -> str | None:
+    """Newest finished import instant for a site's sources, else None (P5)."""
+    row = conn.execute(
+        "SELECT MAX(i.finished_at) FROM imports i"
+        " JOIN log_sources s ON s.id = i.source_id"
+        " WHERE s.site_id = ? AND i.status = 'completed'",
+        (site_id,),
+    ).fetchone()
+    return row[0] if row and row[0] else None
+
+
+def related_error_candidates(
+    conn: sqlite3.Connection,
+    *,
+    site_id: str,
+    ts_utc: str,
+    window_s: int = 60,
+    limit: int = 20,
+) -> list[dict[str, str]]:
+    """Error entries near one request instant: candidates, never causation.
+
+    Same site, ``ts_utc`` within ±``window_s`` seconds, oldest first,
+    bounded to ``limit`` rows. Callers display the window explicitly;
+    an empty list means "no entries in window", never "no error".
+    Unparsable instants or non-positive windows yield no candidates
+    instead of raising.
+    """
+    from datetime import datetime, timedelta
+
+    if window_s <= 0 or limit <= 0:
+        return []
+    try:
+        moment = datetime.fromisoformat(str(ts_utc))
+    except (ValueError, TypeError):
+        return []
+    if moment.tzinfo is None:
+        return []
+    try:
+        lower = (moment - timedelta(seconds=window_s)).isoformat()
+        upper = (moment + timedelta(seconds=window_s)).isoformat()
+    except OverflowError:
+        return []
+    rows = conn.execute(
+        "SELECT ts_utc, level, message FROM error_events"
+        " WHERE site_id = ? AND ts_utc >= ? AND ts_utc <= ?"
+        " ORDER BY ts_utc ASC, id ASC LIMIT ?",
+        (site_id, lower, upper, limit),
+    ).fetchall()
+    return [{"ts_utc": row[0], "level": row[1], "message": row[2]} for row in rows]
+
+
 #: Allowlisted explorer orders: each contract sort literal maps to ONE
 #: fixed ORDER BY fragment. Filters/site/source/time/matchers apply in
 #: WHERE before sorting; limits/offsets apply after. No client input is

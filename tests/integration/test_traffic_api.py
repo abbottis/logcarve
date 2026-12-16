@@ -194,6 +194,9 @@ def test_explorer_search_and_sort(tapi):
             "conflict",
             # Approved SAFE per-request enrichment (PAR-03/T3); still
             # no original IP, raw line, query value or secret.
+            # P3 bot verification: verdict/provider/method/checked_at
+            # keyed by pseudonym, never an address.
+            "bot_verification",
             "format_id",
             "policy_version",
             # T5a/PAR-09 offline country: safe ISO code plus lookup

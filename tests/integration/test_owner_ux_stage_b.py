@@ -428,6 +428,9 @@ def test_service_and_queries_agree_with_stable_legacy_sorts(stage_b_db):
                     "geo_source",
                     "geo_release",
                     "geo_status",
+                    # P3 verified bot identity: per-row badge
+                    # (status/provider/method/checked_at) or None.
+                    "bot_verification",
                 }
     finally:
         conn.close()

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "updated": "2026-12-16",
+  "notes": "Operator-maintained bot identity data for reverse-DNS/range verification (P3). Domains are the officially documented PTR suffixes; ranges are empty by default and stay empty until the operator pastes the currently published CIDRs (see each docs URL). Verification without configured ranges still works via forward-confirmed reverse DNS. Never fetched over the network by LogCarve itself.",
+  "dns_timeout_s": 2.5,
+  "max_lookups_per_run": 200,
+  "providers": {
+    "google": {
+      "docs": "https://developers.google.com/search/docs/crawling-indexing/verifying-googlebot",
+      "match": ["googlebot"],
+      "domains": [".googlebot.com", ".google.com"],
+      "ranges": []
+    },
+    "bing": {
+      "docs": "https://www.bing.com/webmasters/help/which-crawlers-does-bing-use-8c184ec0",
+      "match": ["bingbot", "msnbot"],
+      "domains": [".search.msn.com"],
+      "ranges": []
+    }
+  }
+}
