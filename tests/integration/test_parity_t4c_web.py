@@ -589,7 +589,7 @@ def test_locale_query_renders_german_and_sets_cookie(t4c):
     client = t4c["client"]
     response = client.get(f"/?{BASE}&lang=de")
     assert response.status_code == 200, response.text[:400]
-    assert "<html lang=\"de\"" in response.text
+    assert '<html lang="de"' in response.text
     assert "Anfragen gesamt" in response.text
     assert "lc_lang=de" in response.headers.get("set-cookie", "")
 
@@ -598,7 +598,7 @@ def test_locale_invalid_falls_back_to_english_without_cookie(t4c):
     client = t4c["client"]
     response = client.get(f"/?{BASE}&lang=xx")
     assert response.status_code == 200, response.text[:400]
-    assert "<html lang=\"en\"" in response.text
+    assert '<html lang="en"' in response.text
     assert "Total requests" in response.text
     assert "lc_lang" not in response.headers.get("set-cookie", "")
 
@@ -608,10 +608,10 @@ def test_locale_cookie_persists_and_query_overrides(t4c):
     client.cookies.set("lc_lang", "fr")
     try:
         html = _page(client, f"/?{BASE}")
-        assert "<html lang=\"fr\"" in html
+        assert '<html lang="fr"' in html
         assert "Requêtes totales" in html
         override = _page(client, f"/?{BASE}&lang=en")
-        assert "<html lang=\"en\"" in override
+        assert '<html lang="en"' in override
         assert "Total requests" in override
     finally:
         # Function-scoped fixture, but leave no French cookie behind.

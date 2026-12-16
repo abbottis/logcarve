@@ -897,9 +897,7 @@ def _overview_context(
 
 def _start_context(request, conn, rules, params) -> tuple[dict | None, str | None]:
     """Compact landing read over the shared Overview data (R2 Start page)."""
-    context, error = _overview_context(
-        request, conn, rules, params, "/start", "/partials/start"
-    )
+    context, error = _overview_context(request, conn, rules, params, "/start", "/partials/start")
     if error is not None:
         return None, error
     assert context is not None
