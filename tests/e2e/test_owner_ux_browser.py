@@ -156,7 +156,7 @@ def test_method_status_dropdowns_and_offset_notice(page, ux_base, observed):
         with page.expect_response(
             lambda r: "/partials/overview" in r.url and r.status == 200, timeout=10000
         ):
-            page.get_by_role("button", name="Apply").click()
+            page.get_by_role("button", name="Apply", exact=True).click()
         page.wait_for_function("() => window.location.href.includes('status=404')", timeout=10000)
         assert _params(page.url).get("status") == ["404"]
         assert _params(page.url).get("method") == ["GET"]
@@ -165,7 +165,7 @@ def test_method_status_dropdowns_and_offset_notice(page, ux_base, observed):
         with page.expect_response(
             lambda r: "/partials/overview" in r.url and r.status == 200, timeout=10000
         ):
-            page.get_by_role("button", name="Apply").click()
+            page.get_by_role("button", name="Apply", exact=True).click()
         page.wait_for_function(
             "() => document.body.textContent.includes('UTC+05:45')", timeout=10000
         )

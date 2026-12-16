@@ -318,8 +318,10 @@ with per-site thresholds).
 - Acceptance: AL-01 each rule fires and resolves on hand-counted
   fixtures at exact boundary values; AL-02 baseline rules compare
   against the documented window and state the window in the payload;
-  AL-03 stale-data alert fires when no import lands within the
-  configured window and stays quiet otherwise; AL-04 webhook payload is
+  AL-03 stale-data alert fires when the newest stored request is older
+  than the configured window (data timestamps, never import wall-clock:
+  importing an old file is not fresh data) and stays quiet while data is
+  fresh or no requests exist yet; AL-04 webhook payload is
   signed, contains only minimized analytics (no raw lines, original
   IPs, query values, secrets) proven by capture tests; AL-05 failures
   (webhook down, egress disabled) fail closed with visible alert-state

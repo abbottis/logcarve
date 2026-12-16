@@ -146,7 +146,7 @@ def test_native_select_default_and_explicit_zone(page, tz_base, observed):
         with page.expect_response(
             lambda r: "/partials/overview" in r.url and r.status == 200, timeout=10000
         ):
-            page.get_by_role("button", name="Apply").click()
+            page.get_by_role("button", name="Apply", exact=True).click()
         page.wait_for_function(
             "() => window.location.href.includes('tz=Pacific%2FAuckland')",
             timeout=10000,
@@ -238,7 +238,7 @@ def test_berlin_option_labels_follow_dst_across_apply(page, tz_base, observed):
     with page.expect_response(
         lambda r: "/partials/overview" in r.url and r.status == 200, timeout=10000
     ):
-        page.get_by_role("button", name="Apply").click()
+        page.get_by_role("button", name="Apply", exact=True).click()
     page.wait_for_function("() => window.location.href.includes('from=2026-07-15')", timeout=10000)
     page.wait_for_function(
         "() => document.querySelector('#f-tz').textContent.includes('UTC+02:00')",
@@ -257,7 +257,7 @@ def test_berlin_option_labels_follow_dst_across_apply(page, tz_base, observed):
     with page.expect_response(
         lambda r: "/partials/overview" in r.url and r.status == 400, timeout=10000
     ):
-        page.get_by_role("button", name="Apply").click()
+        page.get_by_role("button", name="Apply", exact=True).click()
     page.locator("[data-filter-error]").wait_for(state="visible", timeout=10000)
     assert _berlin_option_label(page) == summer_label
     assert page.eval_on_selector("#f-tz", "el => el.value") == "Europe/Berlin"

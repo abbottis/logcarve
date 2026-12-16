@@ -262,7 +262,7 @@ def test_real_filter_apply_reload_back_forward(page, live_base, observed):
         lambda response: "/partials/overview" in response.url and response.status == 200,
         timeout=10000,
     ):
-        page.get_by_role("button", name="Apply").click()
+        page.get_by_role("button", name="Apply", exact=True).click()
     page.wait_for_function(
         "() => document.querySelector('[data-observation-window]').textContent.includes('10:00')",
         timeout=10000,
@@ -597,7 +597,7 @@ def test_errors_apply_preserves_matchers_source_and_nav(page, live_base, observe
         lambda response: "/partials/errors" in response.url and response.status == 200,
         timeout=10000,
     ):
-        page.get_by_role("button", name="Apply").click()
+        page.get_by_role("button", name="Apply", exact=True).click()
     page.wait_for_function(
         "() => document.querySelector('[data-observation-window]').textContent.includes('10:00')",
         timeout=10000,
@@ -658,7 +658,7 @@ def test_reversed_window_shows_visible_alert_and_keeps_previous_results(page, li
         lambda response: "/partials/errors" in response.url and response.status == 400,
         timeout=10000,
     ):
-        page.get_by_role("button", name="Apply").click()
+        page.get_by_role("button", name="Apply", exact=True).click()
     # A visible alert says the invalid window was NOT applied; the
     # previous valid results stay identifiable below it.
     banner = page.locator("[data-filter-error]")
@@ -779,7 +779,7 @@ def test_ask_apply_updates_scope_for_later_posts(page, live_base, observed):
     page.fill("#f-from", "2026-10-27T10:00")
     page.fill("#f-to", "2026-10-27T12:00")
     with page.expect_navigation(timeout=10000):
-        page.get_by_role("button", name="Apply").click()
+        page.get_by_role("button", name="Apply", exact=True).click()
     page.get_by_role("heading", name="Ask AI").first.wait_for(timeout=10000)
     assert "from=2026-10-27T10" in page.url
     ask_root = page.locator("[data-ask]")
