@@ -4,6 +4,9 @@
 <div class="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
   <h1 class="text-2xl font-semibold">{{ t("sources.title") }}</h1>
 </div>
+{% if form_error %}
+<p class="alert alert-error mb-4 max-w-3xl text-sm" role="alert">{{ t(form_error) }}</p>
+{% endif %}
 <div class="grid gap-6 xl:grid-cols-2">
   <section class="card bg-base-100 shadow" aria-labelledby="src-sites-h">
     <div class="card-body">
@@ -35,6 +38,72 @@
           </tbody>
         </table>
       </div>
+    </div>
+  </section>
+</div>
+<div class="grid mt-6 gap-6 xl:grid-cols-2">
+  <section class="card bg-base-100 shadow" aria-labelledby="src-new-h">
+    <div class="card-body">
+      <h2 id="src-new-h" class="card-title text-base">{{ t("sites.create_title") }}</h2>
+      <form method="post" action="/data-sources/sites" class="grid max-w-md gap-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label class="form-control">
+          <span class="label-text">{{ t("sites.field_site_id") }}</span>
+          <input type="text" name="site_id" required maxlength="128" autocomplete="off" class="input input-bordered input-sm">
+        </label>
+        <label class="form-control">
+          <span class="label-text">{{ t("sites.field_name") }}</span>
+          <input type="text" name="name" required maxlength="128" autocomplete="off" class="input input-bordered input-sm">
+        </label>
+        <label class="form-control">
+          <span class="label-text">{{ t("sites.field_hostname") }}</span>
+          <input type="text" name="hostname" required maxlength="253" autocomplete="off" class="input input-bordered input-sm">
+        </label>
+        <label class="form-control">
+          <span class="label-text">{{ t("sites.field_timezone") }}</span>
+          <input type="text" name="timezone" value="UTC" required maxlength="64" autocomplete="off" class="input input-bordered input-sm">
+        </label>
+        <label class="form-control">
+          <span class="label-text">{{ t("sites.field_retention") }}</span>
+          <input type="text" name="retention_days" maxlength="5" autocomplete="off" class="input input-bordered input-sm" aria-describedby="src-ret-hint">
+        </label>
+        <p id="src-ret-hint" class="text-xs text-base-content/70">{{ t("sites.retention_hint") }}</p>
+        <button type="submit" class="btn btn-primary btn-sm w-fit">{{ t("sites.save") }}</button>
+      </form>
+    </div>
+  </section>
+  <section class="card bg-base-100 shadow" aria-labelledby="src-edit-h">
+    <div class="card-body">
+      <h2 id="src-edit-h" class="card-title text-base">{{ t("sites.edit_title") }}</h2>
+      {% for site in sites %}
+      <details class="collapse collapse-arrow border border-base-300">
+        <summary class="collapse-title text-sm font-medium"><span class="tech">{{ site.id }}</span> — {{ site.name }}</summary>
+        <div class="collapse-content">
+          <form method="post" action="/data-sources/sites/{{ site.id }}" class="grid max-w-md gap-3">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label class="form-control">
+              <span class="label-text">{{ t("sites.field_name") }}</span>
+              <input type="text" name="name" value="{{ site.name }}" required maxlength="128" autocomplete="off" class="input input-bordered input-sm">
+            </label>
+            <label class="form-control">
+              <span class="label-text">{{ t("sites.field_hostname") }}</span>
+              <input type="text" name="hostname" value="{{ site.hostname }}" required maxlength="253" autocomplete="off" class="input input-bordered input-sm">
+            </label>
+            <label class="form-control">
+              <span class="label-text">{{ t("sites.field_timezone") }}</span>
+              <input type="text" name="timezone" value="{{ site.timezone }}" required maxlength="64" autocomplete="off" class="input input-bordered input-sm">
+            </label>
+            <label class="form-control">
+              <span class="label-text">{{ t("sites.field_retention") }}</span>
+              <input type="text" name="retention_days" value="{{ site.retention_days }}" maxlength="5" autocomplete="off" class="input input-bordered input-sm" aria-describedby="src-ret-hint-{{ site.id }}">
+            </label>
+            <p id="src-ret-hint-{{ site.id }}" class="text-xs text-base-content/70">{{ t("sites.retention_hint") }}</p>
+            <p class="text-xs text-base-content/70">{{ t("sites.source_count", count=site.source_count) }}</p>
+            <button type="submit" class="btn btn-primary btn-sm w-fit">{{ t("sites.save") }}</button>
+          </form>
+        </div>
+      </details>
+      {% endfor %}
     </div>
   </section>
 </div>

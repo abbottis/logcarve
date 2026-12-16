@@ -2404,7 +2404,10 @@ def _valid_csrf_field(presented: object, expected: object) -> bool:
         return False
 
 
-def _sources_context(request: Request, conn):
+def _sources_context(request: Request, conn, form_error: str | None = None):
+    from app.db import site_settings as site_settings_store
+
+    session = _session_or_none(request)
     sites = conn.execute("SELECT id, name, hostname, timezone FROM sites ORDER BY id").fetchall()
     sources = conn.execute(
         "SELECT id, site_id, server_type, format_id, path_alias, enabled"
@@ -2415,15 +2418,31 @@ def _sources_context(request: Request, conn):
         " lines_rejected, records_inserted, records_replayed, status, error_summary,"
         " started_at, finished_at FROM imports ORDER BY id DESC LIMIT 20"
     ).fetchall()
+    site_rows = []
+    for row in sites:
+        settings = site_settings_store.get_all(conn, row[0])
+        source_count = conn.execute(
+            "SELECT COUNT(*) FROM log_sources WHERE site_id = ?", (row[0],)
+        ).fetchone()[0]
+        site_rows.append(
+            {
+                "id": row[0],
+                "name": row[1],
+                "hostname": row[2],
+                "timezone": row[3],
+                "source_count": source_count,
+                "retention_days": settings["retention_days"],
+            }
+        )
     return {
         "t": t,
         "locale": current_locale(),
         "supported_locales": locale_options(),
         "request": request,
         "nav_query": _optional_nav_query(request),
-        "sites": [
-            {"id": row[0], "name": row[1], "hostname": row[2], "timezone": row[3]} for row in sites
-        ],
+        "form_error": form_error,
+        "csrf_token": session.csrf_token if session is not None else "",
+        "sites": site_rows,
         "sources": [
             {
                 "id": row[0],
@@ -3236,13 +3255,137 @@ async def _requests_ip_search_error(
     return templates.TemplateResponse(request, "pages/requests.html", context, status_code=status)
 
 
+def _sources_page(request: Request, form_error: str | None, status: int = 200):
+    with read_store(request) as conn:
+        context = _sources_context(request, conn, form_error)
+    return templates.TemplateResponse(
+        request, "pages/data_sources.html", context, status_code=status
+    )
+
+
 @router.get("/data-sources", response_class=HTMLResponse)
 def sources_page(request: Request):
     if _session_or_none(request) is None:
         return _redirect_to_login(request)
-    with read_store(request) as conn:
-        context = _sources_context(request, conn)
-    return templates.TemplateResponse(request, "pages/data_sources.html", context)
+    return _sources_page(request, None)
+
+
+def _validate_site_form(
+    body: dict[str, str], *, is_new: bool
+) -> tuple[dict[str, str] | None, str | None]:
+    """Validate admin site create/update fields; returns (cleaned, error_key)."""
+    from app.db import site_settings as site_settings_store
+    from app.web.timezones import is_supported as is_supported_timezone
+
+    cleaned: dict[str, str] = {}
+    if is_new:
+        site_id = body.get("site_id", "")
+        reason = site_settings_store.validate_site_id(site_id)
+        if reason is not None:
+            return None, "sites.error_site_id"
+        cleaned["site_id"] = site_id.strip()
+    name = body.get("name", "")
+    if site_settings_store.validate_site_name(name) is not None:
+        return None, "sites.error_name"
+    cleaned["name"] = name.strip()
+    hostname = body.get("hostname", "")
+    if site_settings_store.validate_hostname(hostname) is not None:
+        return None, "sites.error_hostname"
+    cleaned["hostname"] = hostname.strip().lower()
+    timezone = body.get("timezone", "")
+    if not isinstance(timezone, str) or not is_supported_timezone(timezone.strip()):
+        return None, "sites.error_timezone"
+    cleaned["timezone"] = timezone.strip()
+    retention = body.get("retention_days", "")
+    if not isinstance(retention, str):
+        return None, "sites.error_retention"
+    if site_settings_store.validate_value("retention_days", retention.strip()) is not None:
+        return None, "sites.error_retention"
+    cleaned["retention_days"] = retention.strip()
+    return cleaned, None
+
+
+@router.post("/data-sources/sites", response_class=HTMLResponse)
+async def sites_create(request: Request):
+    """Register a new site from the admin Data Sources page (P1).
+
+    Session + CSRF POST only. The response always re-renders the Data
+    Sources page (200/4xx) — never a redirect to input — so error text
+    stays on the page that owns the form.
+    """
+    from app.db import site_settings as site_settings_store
+    from app.db.database import writer_transaction
+    from app.db.repositories import ensure_site
+
+    session = _session_or_none(request)
+    body, form_status = await _read_bounded_form(request)
+    if form_status == "too_large":
+        return _sources_page(request, "error.form_too_large", status=413)
+    denied = await _admin_mutation(request, body.get("csrf_token"), session)
+    if denied is not None:
+        return denied
+    assert session is not None
+    cleaned, error = _validate_site_form(body, is_new=True)
+    if cleaned is None:
+        return _sources_page(request, error or "sites.error_site_id", status=400)
+    try:
+        with writer_transaction(request.app.state.db_path) as conn:
+            if site_settings_store.site_exists(conn, cleaned["site_id"]):
+                return _sources_page(request, "sites.error_exists", status=409)
+            ensure_site(
+                conn,
+                site_id=cleaned["site_id"],
+                name=cleaned["name"],
+                hostname=cleaned["hostname"],
+                timezone=cleaned["timezone"],
+                created_at=datetime.now(UTC).isoformat(),
+            )
+            site_settings_store.set_many(
+                conn,
+                cleaned["site_id"],
+                {"retention_days": cleaned["retention_days"]},
+            )
+    except ValueError:
+        return _sources_page(request, "sites.error_retention", status=400)
+    return _sources_page(request, None)
+
+
+@router.post("/data-sources/sites/{site_id}", response_class=HTMLResponse)
+async def site_update(request: Request, site_id: str):
+    """Update name/hostname/timezone/retention of one known site (P1).
+
+    Unknown site ids fail with 404 without revealing which ids exist
+    beyond the admin-visible list; validation errors re-render the page
+    with a safe locale key, never the offending value.
+    """
+    from app.db import site_settings as site_settings_store
+    from app.db.database import writer_transaction
+
+    session = _session_or_none(request)
+    body, form_status = await _read_bounded_form(request)
+    if form_status == "too_large":
+        return _sources_page(request, "error.form_too_large", status=413)
+    denied = await _admin_mutation(request, body.get("csrf_token"), session)
+    if denied is not None:
+        return denied
+    assert session is not None
+    cleaned, error = _validate_site_form(body, is_new=False)
+    if cleaned is None:
+        return _sources_page(request, error or "sites.error_name", status=400)
+    try:
+        with writer_transaction(request.app.state.db_path) as conn:
+            if not site_settings_store.site_exists(conn, site_id):
+                return _error_page(request, "sites.error_unknown", 404)
+            conn.execute(
+                "UPDATE sites SET name = ?, hostname = ?, timezone = ? WHERE id = ?",
+                (cleaned["name"], cleaned["hostname"], cleaned["timezone"], site_id),
+            )
+            site_settings_store.set_many(
+                conn, site_id, {"retention_days": cleaned["retention_days"]}
+            )
+    except ValueError:
+        return _sources_page(request, "sites.error_retention", status=400)
+    return _sources_page(request, None)
 
 
 def _help_context(request: Request) -> dict:
@@ -3561,10 +3704,8 @@ def _saved_views_context(request: Request, conn, form_error: str | None = None) 
     }
 
 
-async def _saved_view_mutation(
-    request: Request, field_token: object, session
-) -> HTMLResponse | None:
-    """Shared auth + CSRF gate for every saved-view mutation.
+async def _admin_mutation(request: Request, field_token: object, session) -> HTMLResponse | None:
+    """Shared admin session + CSRF gate for every dashboard mutation.
 
     Returns an error response when the session is missing or the
     token is wrong; Bearer [REDACTED] never reach this path because only
@@ -3615,7 +3756,7 @@ async def saved_views_create(request: Request):
     body, form_status = await _read_bounded_form(request)
     if form_status == "too_large":
         return _saved_views_page(request, "error.form_too_large", status=413)
-    denied = await _saved_view_mutation(request, body.get("csrf_token"), session)
+    denied = await _admin_mutation(request, body.get("csrf_token"), session)
     if denied is not None:
         return denied
     assert session is not None
@@ -3647,7 +3788,7 @@ async def saved_views_rename(request: Request, view_id: str):
     body, form_status = await _read_bounded_form(request)
     if form_status == "too_large":
         return _saved_views_page(request, "error.form_too_large", status=413)
-    denied = await _saved_view_mutation(request, body.get("csrf_token"), session)
+    denied = await _admin_mutation(request, body.get("csrf_token"), session)
     if denied is not None:
         return denied
     assert session is not None
@@ -3673,7 +3814,7 @@ async def saved_views_update(request: Request, view_id: str):
     body, form_status = await _read_bounded_form(request)
     if form_status == "too_large":
         return _saved_views_page(request, "error.form_too_large", status=413)
-    denied = await _saved_view_mutation(request, body.get("csrf_token"), session)
+    denied = await _admin_mutation(request, body.get("csrf_token"), session)
     if denied is not None:
         return denied
     assert session is not None
@@ -3704,7 +3845,7 @@ async def saved_views_delete(request: Request, view_id: str):
     body, form_status = await _read_bounded_form(request)
     if form_status == "too_large":
         return _saved_views_page(request, "error.form_too_large", status=413)
-    denied = await _saved_view_mutation(request, body.get("csrf_token"), session)
+    denied = await _admin_mutation(request, body.get("csrf_token"), session)
     if denied is not None:
         return denied
     assert session is not None

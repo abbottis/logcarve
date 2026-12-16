@@ -728,15 +728,37 @@ def cmd_replay_archive(args: argparse.Namespace) -> int:
     return 1 if result.status == "failed" else 2
 
 
+def _apply_retention_all(
+    conn, *, days: int, now: datetime
+) -> tuple[int, dict[str, dict[str, int]]]:
+    """Retention honoring per-site overrides; returns (total, per-site)."""
+    from app.db import site_settings
+    from app.db.retention import apply_retention_for_site
+
+    sites = [row[0] for row in conn.execute("SELECT id FROM sites ORDER BY id").fetchall()]
+    if not sites:
+        with conn:
+            deleted = apply_retention(conn, days=days, now=now)
+        return deleted, {}
+    per_site: dict[str, dict[str, int]] = {}
+    total = 0
+    with conn:
+        for site_id in sites:
+            site_days = site_settings.effective_retention_days(conn, site_id, global_days=days)
+            removed = apply_retention_for_site(conn, site_id=site_id, days=site_days, now=now)
+            per_site[site_id] = {"deleted": removed, "days": site_days}
+            total += removed
+    return total, per_site
+
+
 def cmd_retention(args: argparse.Namespace) -> int:
     migrate(Path(args.db))
     conn = connect(Path(args.db))
     try:
-        with conn:
-            deleted = apply_retention(conn, days=args.days, now=datetime.now(UTC))
+        deleted, per_site = _apply_retention_all(conn, days=args.days, now=datetime.now(UTC))
     finally:
         conn.close()
-    print(json.dumps({"deleted": deleted, "days": args.days}))
+    print(json.dumps({"deleted": deleted, "days": args.days, "sites": per_site}))
     return 0
 
 
@@ -787,8 +809,9 @@ def cmd_restore(args: argparse.Namespace) -> int:
     if args.retention_days is not None:
         conn = connect(path)
         try:
-            with conn:
-                deleted = apply_retention(conn, days=args.retention_days, now=datetime.now(UTC))
+            deleted, _per_site = _apply_retention_all(
+                conn, days=args.retention_days, now=datetime.now(UTC)
+            )
         finally:
             conn.close()
     else:
