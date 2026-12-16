@@ -39,6 +39,11 @@ _CANDIDATE_ORDER = (
     _combined.NGINX_COMBINED,
     _combined.APACHE_COMBINED,
     _combined.COMMON,
+    # Structured JSON presets score disjointly from the text grammars
+    # (a JSON line never matches a Combined regex and vice versa), so
+    # order only affects tie-breaks, never the outcome.
+    _combined.CADDY_JSON,
+    _combined.TRAEFIK_JSON,
 )
 _COMBINED_TWINS = frozenset({_combined.NGINX_COMBINED, _combined.APACHE_COMBINED})
 
