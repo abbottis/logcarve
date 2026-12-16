@@ -85,6 +85,9 @@ jobs:
       - name: Install Chromium with system dependencies
         run: uv run --locked playwright install --with-deps chromium
 
+      - name: Enable unprivileged user namespaces for the browser sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Playwright end-to-end tests
         run: uv run --locked pytest tests/e2e
 
