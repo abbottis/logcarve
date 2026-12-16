@@ -262,6 +262,38 @@ answer when enriched timing exists).
 
 Implemented routes: `/api/v1/summary`, `/api/v1/traffic/timeseries`, `/api/v1/crawlers`, `/api/v1/errors`, `/api/v1/paths`, `/api/v1/referrers`, `/api/v1/security/findings`, `/api/v1/performance`, plus protected `/api/v1/openapi.json`, restricted `/readyz` and public `/healthz`. Interactive docs are disabled. Timezone other than UTC is rejected (`unsupported_timezone`); windows over 366 days are rejected. Verified with chat disabled and no model key: pytest integration suite (TestClient) and the stdlib client against real loopback HTTP, comparing every analytic response with the shared service layer. Provider-failure checks repeat after T7, where model integration exists.
 
+## Read-only MCP server (implemented, P6)
+
+`python -m app.mcp_server.server --db PATH [--rules-dir DIR]` starts a
+read-only MCP server over stdio (no new network surface, no new data
+paths). Ten tools mirror the matching `/api/v1` endpoints with the
+same filter names, defaults and bounds: `get_summary`,
+`get_timeseries` (+`bucket`), `get_top_paths` (+`sort`),
+`get_top_referrers`, `get_crawlers` (+bot/category/provider/purpose
+selectors), `get_security_findings`, `query_requests` (+status,
+path_prefix, sort), `get_sitemap_reconciliation`, `get_alert_states`,
+`get_alert_history` (+limit). Every tool takes the scoped Bearer
+token as its `token` argument plus `site_id`; the gate in
+`app/mcp_server/gate.py` enforces the identical checks as the API
+(`missing_token` / `invalid_token` / `insufficient_scope` /
+`forbidden_site` / `forbidden_source`, same readiness gate), and
+errors carry the same safe codes. All tools are annotated
+`read_only_hint` with no mutating tool on the surface.
+
+Client setup (coding agents): add a stdio MCP server with command
+`python -m app.mcp_server.server`, args `["--db", "<PATH>"]`, and
+pass one `analytics:read` token per call. Tokens stay single-site;
+chat stays disabled and no model key is required.
+
+Verified with `tests/integration/test_mcp_server.py`: every tool
+returns the same payload as the matching API call for the same scope
+(MC-01, volatile instants scrubbed), the negative auth matrix is
+denied exactly like the API (MC-02), the surface is fully
+read-only-annotated with no mutation verbs (MC-03), and bad windows
+fail with safe `invalid_request` errors without SQL or tracebacks.
+MC-04 holds by construction (no model code on the path) and is
+covered by the suite running without any model key.
+
 ## Mandatory independent test
 
 Disable chat, remove the product model key and deny/fail provider transport. With a valid scoped token, retrieve summary, crawlers and findings and compare them with common analytics results. Reject invalid/revoked/missing-scope/cross-site tokens, mutation attempts and hidden raw-log/model-proxy access. Record API-01–04 evidence.

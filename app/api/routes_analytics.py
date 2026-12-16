@@ -1513,7 +1513,6 @@ def get_bot_detail(
             )
 
 
-@router.get("/requests", response_model=schemas.ExplorerResponse)
 @router.get("/alerts/states", response_model=schemas.AlertStatesResponse)
 def get_alert_states(request: Request, site_id: SiteId):
     """Open alert states for one site (P5, read-only)."""
@@ -1571,6 +1570,7 @@ def get_sitemap_reconciliation(request: Request, site_id: SiteId):
         return service.reconcile_sitemap(conn, site_id, request.app.state.rules)
 
 
+@router.get("/requests", response_model=schemas.ExplorerResponse)
 def get_requests(
     request: Request,
     site_id: SiteId,

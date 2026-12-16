@@ -1,11 +1,9 @@
 # Roadmap (2026-12-16, updated 2026-12-16)
 
-Status: R1–R3 implemented in this checkout; R4 phases P1 (multi-site),
-P2 (JSON presets + error correlation), P3 (verified bots), P4
-(sitemap reconciliation, incl. schema 13) and P5 (alerting + digest,
-incl. schema 14) are implemented with unit/integration evidence in
-this checkout. Remaining: P6 (read-only MCP), full-suite audit, push,
-release v0.1.0.
+Status: R1–R3 implemented in this checkout; all R4 phases P1–P6
+are implemented with unit/integration evidence in this checkout
+(P6: read-only MCP server, additive transport, no schema change).
+Remaining: full-suite audit, push, release v0.1.0.
 
 Scope change recorded 2026-12-16 (owner `go` on the implementation plan):
 the ADR 0003 / PAR-10 "no shipped translations" rule is lifted for the
