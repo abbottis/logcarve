@@ -8,6 +8,7 @@ import socket
 import threading
 import time
 import urllib.request
+import warnings
 from pathlib import Path
 
 import pytest
@@ -66,17 +67,38 @@ def probe_base(tmp_path, monkeypatch):
 def test_debug_probe(page, probe_base):
     console = []
     failed = []
-    page.on("console", lambda msg: console.append(f"{msg.type}: {msg.text[:200]}"))
-    page.on("pageerror", lambda exc: console.append(f"pageerror: {str(exc)[:200]}"))
-    page.on("requestfailed", lambda req: failed.append(f"{req.url} {req.failure}"))
+    responses = []
+    page.on("console", lambda msg: console.append(f"{msg.type}: {msg.text}"))
+    page.on("pageerror", lambda exc: console.append(f"pageerror: {exc}"))
+    page.on("requestfailed", lambda req: failed.append(f"{req.url} :: {req.failure}"))
+    page.on(
+        "response",
+        lambda resp: responses.append(
+            f"{resp.status} {resp.headers.get('content-type', '?')} {resp.url}"
+        )
+        if "/static/" in resp.url or "favicon" in resp.url
+        else None,
+    )
     page.add_init_script("window.localStorage.setItem('logcarve-theme', 'dark')")
     page.goto(f"{probe_base}/login")
-    print("CONSOLE:", console)
-    print("FAILED-REQ:", failed)
-    print("THEME:", page.locator("html").get_attribute("data-theme"))
-    print("CSRF-GLOBAL:", page.evaluate("() => typeof window.LogcarveCSRF"))
-    print("STORAGE:", page.evaluate("() => window.localStorage.getItem('logcarve-theme')"))
-    print("HTMX:", page.evaluate("() => typeof window.htmx"))
+    for line in console:
+        warnings.warn(f"E2E-CONSOLE: {line}")
+    for line in failed:
+        warnings.warn(f"E2E-FAILEDREQ: {line}")
+    for line in responses:
+        warnings.warn(f"E2E-STATICRESP: {line}")
+    warnings.warn(
+        "E2E-THEME: " + str(page.locator("html").get_attribute("data-theme"))
+    )
+    warnings.warn(
+        "E2E-CSRF-GLOBAL: "
+        + str(page.evaluate("() => typeof window.LogcarveCSRF"))
+    )
+    warnings.warn(
+        "E2E-STORAGE: "
+        + str(page.evaluate("() => window.localStorage.getItem('logcarve-theme')"))
+    )
+    warnings.warn("E2E-HTMX: " + str(page.evaluate("() => typeof window.htmx")))
     result = page.evaluate(
         """async () => {
             const r = await fetch('/api/v1/admin/login', {
@@ -88,4 +110,5 @@ def test_debug_probe(page, probe_base):
             return {status: r.status, hasToken: !!body.csrf_token};
         }"""
     )
-    print("MANUAL-FETCH:", result)
+    warnings.warn(f"E2E-MANUALFETCH: {result}")
+    assert not console and not failed, "temporary probe dump (deleted after triage)"
