@@ -158,7 +158,7 @@ See the [AI providers guide](docs/ai-providers.md) for endpoints, pricing proven
 
 ## Status
 
-Preview ready for local evaluation. The maintained anchors (source HEAD, schema, implemented slices, last test evidence) are in [current status](docs/current-status.md); full proofs are in the [verification history](docs/verification.md) and CI runs the locked gates on pushes to the published branches and on pull requests. Native Linux x86-64 is not yet verified and owner manual acceptance is pending. See the [acceptance criteria](docs/acceptance-criteria.md) for precise scope.
+Preview ready for local evaluation. The maintained anchors (source HEAD, schema, implemented slices, last test evidence) are in [current status](docs/current-status.md); full proofs are in the [verification history](docs/verification.md) and CI runs the locked gates on pushes to the published branches and on pull requests — including the Playwright E2E suite (58 tests, green in CI since v0.1.1). Native Linux x86-64 is not yet verified and owner manual acceptance is pending. See the [acceptance criteria](docs/acceptance-criteria.md) for precise scope.
 
 ## Hackathon
 

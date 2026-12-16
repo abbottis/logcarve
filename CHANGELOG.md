@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 2026-12-16 — v0.1.1 (fixes only, no migration)
+
+- Playwright E2E green in CI for the first time (**58 passed**): new `e2e` job with full Chromium (OS sandbox stays engaged, no `--no-sandbox`) plus the locked Node asset build (`npm ci`, `npm run build`, `check:external`) before the suite. Root causes fixed: git-ignored built assets (`static/js/*`, `static/fonts/*`) missing in fresh checkouts (every script 404'd as JSON, Chromium refused execution); missing favicon (single 404 per test) — now an inline data-URI favicon in `base.html`, keeping the inlined-icons contract; `name="Apply"` substring collision with the localized "Apply language" button — E2E selectors use `exact=True` (test-side, no product change).
+- Stale-data alert (AL-03) settled on data timestamps: the rule judges the newest stored request, never import wall-clock; sites without stored requests stay quiet with a stated limitation. Unit + integration + E2E regression coverage.
+- Dockerfile image asset gate extended (`static/js/theme.js`, both woff2 fonts).
+- Evidence: Linux CI main run success — `checks` **1618 passed**, `e2e` **58 passed**; Gitleaks 8.30.1, exactly the 3 reviewed false positives, adjudication PASS.
+
 ### 2026-11-03 — First-Linux-CI portability correction (from clean `2ce8787`)
 
 - `.github/workflows/ci.yml`: `npm run build` and `npm run check:external` now run BEFORE unit/integration tests (after `npm ci`), so the git-ignored/regenerated static JS exists when integration tests request it. Pinned actions, checksum, permissions, secret policy and triggers unchanged; no generated files committed.

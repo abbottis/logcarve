@@ -40,15 +40,16 @@ History stays in [verification](verification.md); scope history stays in
   (multi-site, JSON presets + error correlation, verified bots,
   sitemap reconciliation, alerting + digest, read-only MCP server).
   Details in [verification](verification.md).
-- Release: **v0.1.0** ([release](https://github.com/abbottis/logcarve/releases/tag/v0.1.0),
-  merged via PR #4 as `5711956`) on `main`.
-- Last application test evidence: successful Linux GitHub CI PR
-  [run 49872561801](https://github.com/abbottis/logcarve/actions/runs/49872561801)
-  (conclusion success) plus local full `tests/unit` +
-  `tests/integration`: **1616** PASS, zero failures. Ruff check and
-  repo-wide `ruff format --check` PASS. Playwright E2E ran in
-  neither environment here (no local Chromium; CI runs unit +
-  integration only) — recorded as NOT RUN, not as passing.
+- Release: **v0.1.1** ([release](https://github.com/abbottis/logcarve/releases/tag/v0.1.1),
+  PR #6 squash-merged to `main` as `be276b7`).
+- Last application test evidence: successful Linux GitHub CI main
+  [run 49903436558](https://github.com/abbottis/logcarve/actions/runs/49903436558)
+  (conclusion success) — `checks`: **1618** PASS (`tests/unit` +
+  `tests/integration`, zero failures, Ruff/format/lockfile gates
+  PASS), `e2e`: **58** PASS (full Chromium, OS sandbox engaged).
+  Local `tests/unit/test_alerts.py` + `tests/integration/test_alerting.py`:
+  **16** PASS. Gitleaks 8.30.1 tree + full-history scan, redacted;
+  exactly the 3 reviewed false positives — adjudication PASS.
 - Secret scan: Gitleaks 8.28.0 tree + full-history scan, redacted;
   **3** findings, all previously reviewed false positives
   (synthetic test secrets, docs prose, redacted placeholder) —

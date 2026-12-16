@@ -1,9 +1,10 @@
 # Roadmap (2026-12-16, updated 2026-12-16)
 
-Status: R1–R3 implemented in this checkout; all R4 phases P1–P6
-are implemented with unit/integration evidence in this checkout
-(P6: read-only MCP server, additive transport, no schema change).
-Remaining: full-suite audit, push, release v0.1.0.
+Status: R1–R3 implemented; all R4 phases P1–P6 implemented
+and released — v0.1.0, then v0.1.1 with the E2E suite green in CI
+(**58 PASS**, full Chromium). Remaining: independent second
+security/privacy review before production, native install proof,
+owner manual acceptance, deferred owner questions (see R4).
 
 Scope change recorded 2026-12-16 (owner `go` on the implementation plan):
 the ADR 0003 / PAR-10 "no shipped translations" rule is lifted for the
@@ -396,14 +397,18 @@ No SIEM/WAF, autonomous blocking, offensive scanning, conversion attribution, un
   sticky, client pseudonyms show shortened with the full value in the
   title/tooltip and detail view, plus an explicit horizontal-scroll note.
 - R4 (2026-12-16): P1–P6 implemented, each phase committed
-  separately; released as v0.1.0 (PR #4, merge `5711956`).
-  Evidence: local full unit+integration **1616 PASS**, Linux CI PR
-  run success, Ruff/format gates PASS, Gitleaks 8.28.0 with only the
-  3 reviewed false positives. Security/privacy review done
+  separately; released as v0.1.0 (PR #4, merge `5711956`), followed
+  by v0.1.1 (PR #6, squash-merge `be276b7`): E2E suite green in CI
+  for the first time (**58 PASS**, full Chromium, sandbox engaged),
+  stale-data alert settled on data timestamps (AL-03), inline
+  favicon, extended image asset gate.
+  Evidence: Linux CI main run success — **1618** checks PASS,
+  **58** e2e PASS, Ruff/format gates PASS, Gitleaks 8.30.1 with only
+  the 3 reviewed false positives. Security/privacy review done
   read-only by the implementing agent (gzip-bomb and secret-prefill
   findings fixed with regression tests); independent second review
   before production still recommended.
-- NOT RUN: Playwright E2E (no local Chromium; CI scope is unit +
-  integration). Owner questions deferred: real Caddy/Traefik
-  samples, crawler list, sitemap refresh cadence, alert/digest
-  cadence.
+- E2E runs in CI; local runs stay BLOCKED (VPS sandbox, no root for
+  the browser sandbox). Owner questions deferred: real
+  Caddy/Traefik samples, crawler list, sitemap refresh cadence,
+  alert/digest cadence.
