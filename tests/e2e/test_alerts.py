@@ -21,7 +21,7 @@ STATE = "site=default"
 
 OLD_LINES = (
     '198.51.100.21 - - [27/Oct/2026:10:00:00 +0000] "GET /old-boom HTTP/1.1" 500 128 '
-    '"-" "Browser/1.0" example.org - - - - "-"\n'
+    '"-" "Browser/1.0"\n'
 )
 
 

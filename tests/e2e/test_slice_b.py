@@ -186,7 +186,7 @@ def test_traffic_selection_survives_sidebar_navigation(page, slice_base, observe
     with page.expect_response(
         lambda r: "/partials/overview" in r.url and r.status == 200, timeout=10000
     ):
-        page.get_by_role("button", name="Apply").click()
+        page.get_by_role("button", name="Apply", exact=True).click()
     page.wait_for_function(
         "() => document.querySelector('.stats .stat-value').textContent.trim() === '7'",
         timeout=10000,

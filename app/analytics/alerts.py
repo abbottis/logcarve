@@ -21,9 +21,11 @@ Rules:
 - ``new_ai_crawler``: claimed ``ai_crawler`` rule ids in the AI
   recent window absent from the AI baseline window. Claims only —
   never verified identity; the payload says so.
-- ``stale_data``: newest stored request or completed import older
-  than the per-site hours threshold. Sites with no import at all
-  stay quiet (nothing overdue yet — documented, not assumed).
+- ``stale_data``: newest stored request older than the per-site
+  hours threshold. Judged on data timestamps, never on import
+  wall-clock: importing an old file is not fresh data. Sites with no
+  stored requests stay quiet (nothing overdue yet — documented, not
+  assumed).
 """
 
 from __future__ import annotations
@@ -209,22 +211,25 @@ def _evaluate_stale(
     now: datetime,
 ) -> dict[str, object]:
     newest_request = queries.latest_request_ts(conn, site_id=site_id)
-    newest_import = queries.latest_completed_import_at(conn, site_id=site_id)
-    candidates = [value for value in (newest_request, newest_import) if value]
     finding = _base_finding(
         RULE_STALE, window=_window_entry(now - timedelta(hours=1), now), fired=False
     )
-    if not candidates:
+    if newest_request is None:
+        landed = queries.latest_completed_import_at(conn, site_id=site_id) is not None
         finding.update(
             {
                 "current": {"last_data_at": None},
                 "threshold": {"stale_hours": threshold_hours},
                 "baseline": {},
-                "limitation": ("no completed import yet — quiet until first data lands"),
+                "limitation": (
+                    "imports landed but no requests stored yet — quiet until first data lands"
+                    if landed
+                    else "no completed import yet — quiet until first data lands"
+                ),
             }
         )
         return finding
-    last_data_at = max(candidates)
+    last_data_at = newest_request
     age_hours = (now - datetime.fromisoformat(last_data_at)).total_seconds() / 3600.0
     fired = age_hours >= float(threshold_hours)
     finding["fired"] = fired

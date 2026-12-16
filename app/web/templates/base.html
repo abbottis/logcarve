@@ -6,6 +6,9 @@
   <meta name="htmx-config" content='{"allowEval": false, "includeIndicatorStyles": false, "attributesToSettle": ["class", "width", "height"], "historyCacheSize": 0, "refreshOnHistoryMiss": true}'>
   <title>{{ title | default(t("app.name")) }} — {{ t("app.name") }}</title>
   <script src="/static/js/theme.js"></script>
+  {# Inline data-URI favicon (chart-line icon): zero extra requests, so no
+     console noise; template icons must stay inlined, never linked. #}
+  <link rel="icon" href="data:image/svg+xml,%3Csvg aria-hidden='true' class='lc-icon lucide lucide-chart-line' xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' %3E %3Cpath d='M3 3v16a2 2 0 0 0 2 2h16' /%3E %3Cpath d='m19 9-5 5-4-4-3 3' /%3E %3C/svg%3E" type="image/svg+xml">
   <link rel="stylesheet" href="/static/app.css">
   <script src="/static/vendor/js/htmx.min.js" defer></script>
   <script src="/static/js/prefs.js" defer></script>
