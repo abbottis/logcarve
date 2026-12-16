@@ -1,4 +1,13 @@
-# Next session checkpoint (4 Nov 2026 — CURRENT)
+# Next session checkpoint (16 Dec 2026 — CURRENT)
+
+## CURRENT checkpoint (16 Dec 2026, v0.1.1 released, E2E green)
+
+- Released [v0.1.1](https://github.com/abbottis/logcarve/releases/tag/v0.1.1) on `main` (PR #6, squash-merge `be276b7`): E2E suite green in CI for the first time (58 PASS, full Chromium), stale-data alert settled on data timestamps, inline favicon, extended image asset gate. Schema stays 14; no migration.
+- Maintained anchors: see [current status](current-status.md); full proofs in the [verification history](verification.md) (Linux CI main run success: 1618 checks + 58 e2e PASS; Gitleaks 8.30.1, 3 reviewed false positives).
+- Still open: independent second security/privacy review before production, native Linux x86-64 install proof, owner manual acceptance, deferred owner roadmap questions.
+- All checkpoints below are preserved historical handoffs; their text is kept verbatim and is not current.
+
+# Next session checkpoint (4 Nov 2026 — PRESERVED HISTORICAL HANDOFF, not current)
 
 ## CURRENT checkpoint (4 Nov 2026, docs-only consolidation pointers)
 
