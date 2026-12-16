@@ -45,7 +45,7 @@ Goal: fix the truncated screenshot case (`Wind…`, long pseudonym column).
 - Playwright/desktop plus narrow-viewport check.
 - Affected criteria: UI-02, UI-03, UI-05, PAR-05.
 
-## R4 — Multi-site evolution (planned, 2026-12-16)
+## R4 — Multi-site evolution (implemented and released, 2026-12-16)
 
 Goal: evolve LogCarve from a single-site access-log analytics tool into an
 everyday multi-site tool without weakening deterministic analytics,
@@ -55,7 +55,8 @@ tests, migration notes and review, and leaves the product releasable with
 chat disabled, no model key and no Internet (except the phase's own
 explicitly opt-in egress).
 
-Grounding (what exists today): one site + one configured source
+Grounding (pre-R4 baseline — the state when this plan was written;
+kept as plan history, not current): one site + one configured source
 (`sites`, `log_sources`, `site_id`-scoped filters in
 `app/analytics/contracts.py`, server-side token site enforcement in
 `app/api/routes_analytics.py`); shared deterministic layer consumed by
@@ -138,13 +139,15 @@ regression to causal wording would violate ANA-03); webhook/DNS/sitemap
 egress must each stay individually opt-in so one phase's approval never
 implies another's.
 
-Deferred from the previous R4 candidate list (still proposed, not
-dropped): more prominent saved views and comparison windows, Journey
-CSV/JSON export within existing privacy labels, local chat history with
-delete (streaming stays P1), and LiteSpeed fixtures (covered by P2
+Deferred from the previous R4 candidate list: saved views and
+comparison windows shipped in P5 (bookmark flow, baseline-aware
+comparison page) — done; still proposed, not dropped: Journey
+CSV/JSON export within existing privacy labels (only the
+full-result requests export exists), local chat history with
+delete, and LiteSpeed fixtures (covered by P2
 non-goals until real Combined output is verified).
 
-### P1 — Multi-site / multi-source operation (recommended first phase)
+### P1 — Multi-site / multi-source operation (implemented; shipped first, per plan)
 
 Scope: several sites with separate data (`sites` rows with per-site
 config: approved source roots/IDs, display timezone, retention, GeoIP and
@@ -187,7 +190,7 @@ content.
   test against; whether tokens may span multiple sites or stay
   single-site; who may create sites (admin-only assumed).
 
-### P2 — JSON access logs and error-log correlation
+### P2 — JSON access logs and error-log correlation (implemented)
 
 Scope: structured JSON access-log presets with fixtures *before* any
 support claim — Caddy first, then Traefik — mapping onto the existing
@@ -225,7 +228,7 @@ cause from correlation; WAF/CDN formats.
   owner's sites (need real redacted samples to build fixtures against);
   error-log retention window and size cap.
 
-### P3 — Verified bot identity (honest uncertainty)
+### P3 — Verified bot identity, honest uncertainty (implemented)
 
 Scope: distinguish claimed User-Agent identity from verified crawlers
 for major search and AI crawlers: reverse-DNS checks plus published IP
@@ -262,7 +265,7 @@ attribution or security proof; any new blocking/firewall behavior.
   AI crawlers assumed); range-list update cadence and source of truth;
   acceptable DNS timeout/retries.
 
-### P4 — Sitemap and robots.txt reconciliation
+### P4 — Sitemap and robots.txt reconciliation (implemented)
 
 Scope: ingest a sitemap (including sitemap indexes, bounded fetch depth
 and size, gzip-aware) per opted-in site on an explicit refresh action —
@@ -301,7 +304,7 @@ fetches.
   assumed); snapshot history depth; whether redirect chains resolve one
   hop or fully.
 
-### P5 — Alerting and periodic digest
+### P5 — Alerting and periodic digest (implemented)
 
 Scope: threshold- and baseline-based alerts computed deterministically
 from the same analytics layer (error-rate spikes, 404 spikes, new AI
@@ -343,7 +346,7 @@ with per-site thresholds).
   webhook retry/backoff budget; whether the digest is per site or may
   cover several granted sites.
 
-### P6 — Read-only MCP server on the existing API
+### P6 — Read-only MCP server on the existing API (implemented)
 
 Scope: a read-only MCP server exposing the same deterministic numbers
 as the dashboard: tool-per-endpoint (or tool-per-analysis) over the
