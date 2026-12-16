@@ -220,6 +220,41 @@ def test_digest_equals_dashboard_summary(adb):
         assert forbidden not in text, forbidden
 
 
+def test_edit_keeps_webhook_secret_when_field_empty(adb, monkeypatch):
+    from app.db import site_settings as _site_settings
+
+    db, _now = adb
+    client, _headers, csrf = _client(db, monkeypatch)
+    response = client.post(
+        "/data-sources/sites/default",
+        data={
+            "csrf_token": csrf,
+            "name": "s",
+            "hostname": "example.org",
+            "timezone": "UTC",
+            "retention_days": "",
+            "sitemap_enabled": "0",
+            "sitemap_url": "",
+            "alerts_enabled": "1",
+            "alert_webhook_url": "https://hooks.example.test/logcarve",
+            "alert_webhook_secret": "",
+            "alert_error_rate_pct": "5",
+            "alert_404_count": "50",
+            "alert_stale_hours": "24",
+            "alert_digest_enabled": "1",
+        },
+    )
+    assert response.status_code == 200, response.text
+    conn = connect(db, read_only=True)
+    try:
+        kept = _site_settings.get_all(conn, "default")["alert_webhook_secret"]
+    finally:
+        conn.close()
+    # The edit form never renders the secret, so an empty field must
+    # keep the stored value instead of wiping it.
+    assert kept == SECRET
+
+
 def test_cli_tick_offline_without_webhook(adb, capsys, monkeypatch):
     db, _now = adb
     monkeypatch.chdir(db.parent)

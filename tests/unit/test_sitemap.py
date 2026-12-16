@@ -258,3 +258,24 @@ def test_decode_gzip_by_encoding_or_suffix():
     raw = gzip.compress(b"<urlset></urlset>")
     assert _decode_body(raw, "gzip", "https://example.org/sitemap.xml") == b"<urlset></urlset>"
     assert _decode_body(raw, "", "https://example.org/sitemap.xml.gz") == b"<urlset></urlset>"
+
+
+def test_gzip_bomb_refused_within_cap(monkeypatch):
+    import gzip
+
+    monkeypatch.setattr(sm, "MAX_DOCUMENT_BYTES", 1024)
+    bomb = gzip.compress(b"0" * 2048)
+    assert len(bomb) < 1024  # the bomb itself fits the wire cap
+    with pytest.raises(SitemapError):
+        fetch_sitemap(
+            "https://example.org/sitemap.xml.gz",
+            transport=_transport(
+                {
+                    "https://example.org/sitemap.xml.gz": (
+                        bomb,
+                        "https://example.org/sitemap.xml.gz",
+                        "",
+                    )
+                }
+            ),
+        )

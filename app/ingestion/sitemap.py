@@ -10,9 +10,10 @@ helpers do not offer in one place:
   multicast/reserved), and DNS is resolved once per fetch.
 - No XML parser: ``<loc>`` URLs are extracted with a bounded regex,
   so entity-expansion bombs (billion laughs) cannot trigger.
-- Hard caps: 10 MiB per document, 50 000 URLs per snapshot,
-  sitemapindex depth 2 with at most 200 child sitemaps, 3 redirects,
-  15 s connect/read timeout.
+- Hard caps: 10 MiB per document before and after gzip
+  decompression (streamed, so gzip bombs are refused), 50 000 URLs
+  per snapshot, sitemapindex depth 2 with at most 200 child
+  sitemaps, 3 redirects, 15 s connect/read timeout.
 
 Chunked transfer encoding is refused with a fixed error (sitemaps
 are static files; a chunked sitemap is reported unavailable, never
@@ -23,6 +24,7 @@ failure maps to a fixed ``SitemapError.code`` without response bytes.
 from __future__ import annotations
 
 import gzip
+import io as _io
 import ipaddress
 import re
 import socket
@@ -182,10 +184,25 @@ def _get_once(url: str, *, allowed_host: str) -> tuple[bytes, str, str]:
 
 def _decode_body(body: bytes, encoding: str, url: str) -> bytes:
     if encoding == "gzip" or url.lower().endswith(".gz"):
+        # The 10 MiB cap above applies pre-decompression; decompress
+        # incrementally with the same cap so a gzip bomb cannot
+        # exhaust memory (SitemapError is not OSError: the size
+        # refusal below propagates instead of mapping to gzip_invalid).
         try:
             if len(body) > MAX_DOCUMENT_BYTES:
                 raise SitemapError("body_too_large")
-            return gzip.decompress(body)
+            chunks: list[bytes] = []
+            total = 0
+            with gzip.GzipFile(fileobj=_io.BytesIO(body)) as gz:
+                while True:
+                    chunk = gz.read(65536)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > MAX_DOCUMENT_BYTES:
+                        raise SitemapError("body_too_large")
+                    chunks.append(chunk)
+            return b"".join(chunks)
         except (OSError, EOFError) as exc:
             raise SitemapError("gzip_invalid") from exc
     return body

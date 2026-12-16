@@ -3649,6 +3649,10 @@ async def site_update(request: Request, site_id: str):
     cleaned, error = _validate_site_form(body, is_new=False)
     if cleaned is None:
         return _sources_page(request, error or "sites.error_name", status=400)
+    if cleaned.get("alert_webhook_secret") == "":
+        # The edit form never renders the stored secret back, so an
+        # empty field keeps the existing value instead of wiping it.
+        del cleaned["alert_webhook_secret"]
     try:
         with writer_transaction(request.app.state.db_path) as conn:
             if not site_settings_store.site_exists(conn, site_id):
@@ -3657,22 +3661,20 @@ async def site_update(request: Request, site_id: str):
                 "UPDATE sites SET name = ?, hostname = ?, timezone = ? WHERE id = ?",
                 (cleaned["name"], cleaned["hostname"], cleaned["timezone"], site_id),
             )
-            site_settings_store.set_many(
-                conn,
-                site_id,
-                {
-                    "retention_days": cleaned["retention_days"],
-                    "sitemap_enabled": cleaned["sitemap_enabled"],
-                    "sitemap_url": cleaned["sitemap_url"],
-                    "alerts_enabled": cleaned["alerts_enabled"],
-                    "alert_webhook_url": cleaned["alert_webhook_url"],
-                    "alert_webhook_secret": cleaned["alert_webhook_secret"],
-                    "alert_error_rate_pct": cleaned["alert_error_rate_pct"],
-                    "alert_404_count": cleaned["alert_404_count"],
-                    "alert_stale_hours": cleaned["alert_stale_hours"],
-                    "alert_digest_enabled": cleaned["alert_digest_enabled"],
-                },
-            )
+            alert_settings = {
+                "retention_days": cleaned["retention_days"],
+                "sitemap_enabled": cleaned["sitemap_enabled"],
+                "sitemap_url": cleaned["sitemap_url"],
+                "alerts_enabled": cleaned["alerts_enabled"],
+                "alert_webhook_url": cleaned["alert_webhook_url"],
+                "alert_error_rate_pct": cleaned["alert_error_rate_pct"],
+                "alert_404_count": cleaned["alert_404_count"],
+                "alert_stale_hours": cleaned["alert_stale_hours"],
+                "alert_digest_enabled": cleaned["alert_digest_enabled"],
+            }
+            if "alert_webhook_secret" in cleaned:
+                alert_settings["alert_webhook_secret"] = cleaned["alert_webhook_secret"]
+            site_settings_store.set_many(conn, site_id, alert_settings)
     except ValueError:
         return _sources_page(request, "sites.error_retention", status=400)
     return _sources_page(request, None)
