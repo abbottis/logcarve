@@ -42,7 +42,7 @@ from app.db import private as private_store
 from app.ingestion.geoip import normalize_country_selector
 from app.web import private_ip as private_view
 from app.web.evidence import evidence_url as _evidence_url
-from app.web.locales import t
+from app.web.locales import current_locale, locale_options, t
 from app.web.timezones import (
     display_options,
     format_offset_suffix,
@@ -739,7 +739,9 @@ def _source_or_error(conn, site: str, source: str | None) -> str | None:
     return None if row else "error.bad_params"
 
 
-def _overview_context(request, conn, rules, params) -> tuple[dict | None, str | None]:
+def _overview_context(
+    request, conn, rules, params, path: str = "/", fragment: str = "/partials/overview"
+) -> tuple[dict | None, str | None]:
     site, sites, error = _site_or_error(conn, params)
     if error is not None:
         return None, error
@@ -747,7 +749,7 @@ def _overview_context(request, conn, rules, params) -> tuple[dict | None, str | 
     if error is not None:
         return None, error
     try:
-        context = _base_context(request, params, site, sites, "/", rules)
+        context = _base_context(request, params, site, sites, path, rules)
     except _InvalidFilter:
         return None, "error.bad_params"
     filt = context["filt"]
@@ -861,7 +863,7 @@ def _overview_context(request, conn, rules, params) -> tuple[dict | None, str | 
             heatmap_levels = [[0] * 24 for _ in range(7)]
     context.update(
         {
-            "fragment_url": "/partials/overview",
+            "fragment_url": fragment,
             "quick_views": quick_views,
             "summary": summary,
             "totals": totals,
@@ -889,7 +891,19 @@ def _overview_context(request, conn, rules, params) -> tuple[dict | None, str | 
         }
     )
     # Overview-local paths sort rides the canonical URL, never cross-page nav.
-    context["canonical_url"] = _page_url("/", params, site, paths_sort=paths_sort)
+    context["canonical_url"] = _page_url(path, params, site, paths_sort=paths_sort)
+    return context, None
+
+
+def _start_context(request, conn, rules, params) -> tuple[dict | None, str | None]:
+    """Compact landing read over the shared Overview data (R2 Start page)."""
+    context, error = _overview_context(
+        request, conn, rules, params, "/start", "/partials/start"
+    )
+    if error is not None:
+        return None, error
+    assert context is not None
+    context["page_supports_save"] = False
     return context, None
 
 
@@ -897,7 +911,12 @@ def _error_page(request: Request, key: str, status: int) -> HTMLResponse:
     return templates.TemplateResponse(
         request,
         "pages/error.html",
-        {"t": t, "message": t(key)},
+        {
+            "t": t,
+            "locale": current_locale(),
+            "supported_locales": locale_options(),
+            "message": t(key),
+        },
         status_code=status,
     )
 
@@ -909,7 +928,12 @@ def login_page(request: Request):
     return templates.TemplateResponse(
         request,
         "pages/login.html",
-        {"t": t, "next": _safe_next(request.query_params.get("next"))},
+        {
+            "t": t,
+            "locale": current_locale(),
+            "supported_locales": locale_options(),
+            "next": _safe_next(request.query_params.get("next")),
+        },
     )
 
 
@@ -952,6 +976,46 @@ def overview_partial(request: Request):
     # the applied filters. This header overrides hx-push-url behavior.
     context["oob_notice"] = True
     response = templates.TemplateResponse(request, "partials/overview_content.html", context)
+    response.headers["HX-Push-Url"] = context["canonical_url"]
+    return response
+
+
+@router.get("/start", response_class=HTMLResponse)
+def start_page(request: Request):
+    if _session_or_none(request) is None:
+        return _redirect_to_login(request)
+    params, error = _parse_view_params(request, datetime.now(UTC), default_limit=10)
+    if error is not None:
+        return _error_page(request, error, 400)
+    with read_store(request) as conn:
+        context, error = _start_context(request, conn, request.app.state.rules, params)
+    if error is not None:
+        return _error_page(request, error, 400 if error != "error.unknown_site" else 404)
+    context["request"] = request
+    return templates.TemplateResponse(request, "pages/start.html", context)
+
+
+@router.get("/partials/start", response_class=HTMLResponse)
+def start_partial(request: Request):
+    if _session_or_none(request) is None:
+        return HTMLResponse(
+            f'<p class="alert alert-warning" role="alert">{t("auth.login.title")}</p>',
+            status_code=401,
+        )
+    params, error = _parse_view_params(request, datetime.now(UTC), default_limit=10)
+    if error is not None:
+        return HTMLResponse(
+            f'<p class="alert alert-error" role="alert">{t(error)}</p>', status_code=400
+        )
+    with read_store(request) as conn:
+        context, error = _start_context(request, conn, request.app.state.rules, params)
+    if error is not None:
+        return HTMLResponse(
+            f'<p class="alert alert-error" role="alert">{t(error)}</p>', status_code=400
+        )
+    context["request"] = request
+    context["oob_notice"] = True
+    response = templates.TemplateResponse(request, "partials/start_content.html", context)
     response.headers["HX-Push-Url"] = context["canonical_url"]
     return response
 
@@ -1155,6 +1219,8 @@ def _base_context(request: Request, params, site: str, sites, path: str, rules=N
     session = _session_or_none(request)
     return {
         "t": t,
+        "locale": current_locale(),
+        "supported_locales": locale_options(),
         # Per-session CSRF for the Save-View form embedded after the
         # filter bar: the same session token the Requests and Settings
         # forms use. Bearer API tokens never authorize browser forms.
@@ -2181,6 +2247,8 @@ def _settings_context(request: Request, conn, settings_error: str | None = None)
     allowance_snapshot = ai_allowance.status(db_path)
     return {
         "t": t,
+        "locale": current_locale(),
+        "supported_locales": locale_options(),
         "request": request,
         "nav_query": _optional_nav_query(request),
         "app_base_url": settings.app_base_url,
@@ -2351,6 +2419,8 @@ def _sources_context(request: Request, conn):
     ).fetchall()
     return {
         "t": t,
+        "locale": current_locale(),
+        "supported_locales": locale_options(),
         "request": request,
         "nav_query": _optional_nav_query(request),
         "sites": [
@@ -3185,6 +3255,8 @@ def _help_context(request: Request) -> dict:
     """
     return {
         "t": t,
+        "locale": current_locale(),
+        "supported_locales": locale_options(),
         "request": request,
         "nav_query": _optional_nav_query(request),
         "verify_url": (
@@ -3479,6 +3551,8 @@ def _saved_views_context(request: Request, conn, form_error: str | None = None) 
     rows = view_store.list_for_user(conn, session.user_id) if session is not None else []
     return {
         "t": t,
+        "locale": current_locale(),
+        "supported_locales": locale_options(),
         "request": request,
         "nav_query": _optional_nav_query(request),
         "views": rows,

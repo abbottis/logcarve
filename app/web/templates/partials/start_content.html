@@ -1,0 +1,131 @@
+{% if oob_notice %}<p id="filter-times-notice" hx-swap-oob="true" class="w-full text-sm text-base-content/70">{{ t("filter.times_in", tz=tz_name) }} ({{ tz_offset }}; {{ t("filter.offset_note", date=window_start_date) }})</p>{% endif %}
+<p class="tech mb-4 text-sm text-base-content/70" data-observation-window>{{ window_from }} → {{ window_to }}</p>
+{% include "partials/filter_oob.html" %}
+{% include "partials/active_matchers.html" %}
+{% if summary.warnings %}
+<div class="mb-4 space-y-2" role="status">
+  {% for warning in summary.warnings %}
+  <p class="alert alert-warning text-sm">{% include "icons/triangle-alert.svg" %}{{ warning }}</p>
+  {% endfor %}
+</div>
+{% endif %}
+<p class="mb-4 text-sm text-base-content/70">{{ t("start.intro") }}</p>
+
+{% if totals.requests == 0 %}
+<div class="alert" role="status">
+  {% include "icons/info.svg" %}
+  <span>{{ t("data.no_data") }}</span>
+</div>
+{% else %}
+<div class="stats stats-vertical w-full shadow sm:stats-horizontal" role="list" aria-label="{{ t("start.title") }}">
+  <div class="stat" role="listitem">
+    <div class="stat-title">{{ t("overview.kpi.requests") }}</div>
+    <div class="stat-value tech">{{ totals.requests }}</div>
+  </div>
+  <div class="stat" role="listitem">
+    <div class="stat-title">{{ t("overview.kpi.errors_4xx") }} / {{ t("overview.kpi.errors_5xx") }}</div>
+    <div class="stat-value tech">{{ totals.errors_4xx }} / {{ totals.errors_5xx }}</div>
+    {% if error_share is not none %}
+    <div class="stat-desc">{{ t("overview.kpi.error_share") }}: {{ error_share }}%</div>
+    {% endif %}
+  </div>
+  <div class="stat" role="listitem">
+    <div class="stat-title">{{ t("overview.kpi.top_crawler") }}</div>
+    {% if top_claim %}
+    <div class="stat-value text-lg">{{ top_claim.title }}</div>
+    <div class="stat-desc">{{ t("crawler.claimed") }} · <span class="tech">{{ top_claim.requests }}</span> {{ t("table.requests") | lower }}</div>
+    {% else %}
+    <div class="stat-value text-lg">{{ t("overview.kpi.none_claimed") }}</div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="mt-6 grid gap-6 xl:grid-cols-2">
+  <section class="card bg-base-100 shadow" aria-labelledby="start-paths-h">
+    <div class="card-body">
+      <h2 id="start-paths-h" class="card-title text-base">{{ t("overview.top_paths") }}</h2>
+      <div class="table-scroll overflow-x-auto">
+        <table class="table table-sm">
+          <caption class="sr-only">{{ t("overview.top_paths") }}</caption>
+          <thead><tr><th scope="col">{{ t("table.path") }}</th><th scope="col">{{ t("table.method") }}</th><th scope="col" class="text-right">{{ t("table.requests") }}</th><th scope="col" class="text-right">{{ t("table.errors") }}</th></tr></thead>
+          <tbody>
+            {% for item in paths["items"][:5] %}
+            <tr><td class="tech break-all">{{ item.path }}</td><td class="tech">{{ item.method }}</td><td class="text-right tech">{{ item.requests }}</td><td class="text-right tech">{{ item.errors }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+  <section class="card bg-base-100 shadow" aria-labelledby="start-ref-h">
+    <div class="card-body">
+      <h2 id="start-ref-h" class="card-title text-base">{{ t("overview.top_referrers") }}</h2>
+      <div class="table-scroll overflow-x-auto">
+        <table class="table table-sm">
+          <caption class="sr-only">{{ t("overview.top_referrers") }}</caption>
+          <thead><tr><th scope="col">{{ t("table.referrer") }}</th><th scope="col" class="text-right">{{ t("table.requests") }}</th><th scope="col" class="text-right">{{ t("table.paths") }}</th></tr></thead>
+          <tbody>
+            {% for item in referrers["items"][:5] %}
+            <tr><td class="tech break-all">{{ item.referer_host }}</td><td class="text-right tech">{{ item.requests }}</td><td class="text-right tech">{{ item.paths }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+
+<nav class="mt-6 flex flex-wrap items-center gap-2 text-sm" aria-label="{{ t("overview.quick_views") }}">
+  <span class="font-medium">{{ t("overview.quick_views") }}:</span>
+  {% for view in quick_views %}
+  <a class="btn btn-outline btn-xs" href="{{ view.url }}">{{ view.label }}</a>
+  {% endfor %}
+</nav>
+<p class="mt-1 text-sm text-base-content/70">{{ t("quick.note") }}</p>
+
+{% if claims %}
+<section class="card mt-6 bg-base-100 shadow" aria-labelledby="start-bots-h">
+  <div class="card-body">
+    <h2 id="start-bots-h" class="card-title text-base">{{ t("overview.claimed_bots") }}</h2>
+    <ul class="space-y-2">
+      {% for claim in claims %}
+      <li class="flex flex-wrap items-baseline gap-x-3 rounded-lg border border-base-300 p-3">
+        <a class="font-medium link" href="{{ page_url("/crawlers", bot=claim.rule_id) }}">{{ claim.title }}</a>
+        <span class="tech text-sm text-base-content/70">{{ claim.rule_id }} v{{ claim.rule_version }}</span>
+        <span class="ms-auto tech text-sm">{{ claim.counts.requests }} {{ t("table.requests") | lower }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+</section>
+{% endif %}
+
+{% if findings %}
+<section class="card mt-6 bg-base-100 shadow" aria-labelledby="start-find-h">
+  <div class="card-body">
+    <h2 id="start-find-h" class="card-title text-base">{{ t("overview.findings") }}</h2>
+    <ul class="space-y-3">
+      {% for finding in findings %}
+      <li class="rounded-lg border border-base-300 p-3">
+        <p class="font-medium">{{ finding.title }}</p>
+        <p class="text-sm text-base-content/70">
+          <span class="tech">{{ finding.rule_id }} v{{ finding.rule_version }}</span>
+          · {{ t("finding.investigation_candidate") }}
+          · <span class="tech">{{ finding.counts.requests }}</span> {{ t("table.requests") | lower }}
+        </p>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+</section>
+{% endif %}
+
+<p class="mt-6"><a class="btn btn-primary btn-sm" href="{{ page_url("/", paths_sort="requests_desc", offset=0) }}">{{ t("start.open_full") }}</a></p>
+{% endif %}
+
+<div class="mt-6 space-y-2 text-sm text-base-content/70">
+  <p>{{ t("data.events", count=summary.coverage.unique_events) }} · {{ t("data.observed", min=summary.coverage.observed_min, max=summary.coverage.observed_max) }}</p>
+  {% if not summary.duration.available %}
+  <p role="note">{% include "icons/clock.svg" %}{{ t("data.response_time_unavailable") }}</p>
+  {% endif %}
+</div>

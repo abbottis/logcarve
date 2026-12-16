@@ -16,6 +16,7 @@
 </nav>
 <p class="mb-4 text-sm text-base-content/70">{{ t("journeys.list_note") }}</p>
 <p class="mb-4 text-sm text-base-content/70">{{ t("journeys.gap_note") }}</p>
+<p class="mb-4 text-sm text-base-content/70" role="note">{{ t("journeys.scroll_hint") }}</p>
 
 {% if journey_view == "journeys" %}
 <section class="card bg-base-100 shadow" aria-labelledby="journeys-list-h">
@@ -46,12 +47,12 @@
     <div class="table-scroll overflow-x-auto">
       <table class="table table-sm">
         <caption class="sr-only">{{ t("journeys.chart_table") }}</caption>
-        <thead><tr><th scope="col">{{ t("journeys.entry") }}</th><th scope="col">{{ t("journeys.client") }}</th><th scope="col" class="text-right">{{ t("journeys.shown") }}</th><th scope="col" class="text-right">{{ t("journeys.total") }}</th><th scope="col">{{ t("journeys.start_in", tz=tz_name) }}</th><th scope="col">{{ t("journeys.end_in", tz=tz_name) }}</th><th scope="col" class="text-right">{{ t("journeys.duration") }}</th><th scope="col">{{ t("journeys.completeness") }}</th><th scope="col"><span class="sr-only">{{ t("table.detail") }}</span></th></tr></thead>
+        <thead><tr><th scope="col" class="sticky left-0 z-10 bg-base-100">{{ t("journeys.entry") }}</th><th scope="col">{{ t("journeys.client") }}</th><th scope="col" class="text-right">{{ t("journeys.shown") }}</th><th scope="col" class="text-right">{{ t("journeys.total") }}</th><th scope="col">{{ t("journeys.start_in", tz=tz_name) }}</th><th scope="col">{{ t("journeys.end_in", tz=tz_name) }}</th><th scope="col" class="text-right">{{ t("journeys.duration") }}</th><th scope="col">{{ t("journeys.completeness") }}</th><th scope="col"><span class="sr-only">{{ t("table.detail") }}</span></th></tr></thead>
         <tbody>
           {% for item in journey_items %}
           <tr>
-            <td class="tech break-all"><a class="link" href="{{ page_url("/requests", path_exact=item.entry_path, offset=0) }}" title="{{ t("security.view_path") }}">{{ item.entry_path }}</a></td>
-            <td class="tech break-all"><a class="link" href="{{ page_url("/requests", client=item.client_pseudonym, offset=0) }}" title="{{ t("security.view_client") }}">{{ item.client_pseudonym }}</a></td>
+            <td class="tech break-all sticky left-0 bg-base-100"><a class="link" href="{{ page_url("/requests", path_exact=item.entry_path, offset=0) }}" title="{{ t("security.view_path") }}">{{ item.entry_path }}</a></td>
+            <td class="tech whitespace-nowrap" title="{{ item.client_pseudonym }}"><a class="link" href="{{ page_url("/requests", client=item.client_pseudonym, offset=0) }}" title="{{ t("security.view_client") }}">{{ item.client_pseudonym[:21] }}…</a></td>
             <td class="text-right tech">{{ item.requests_shown }}</td>
             <td class="text-right tech">{{ item.requests_total }}</td>
             <td class="tech whitespace-nowrap" title="{{ item.started_at }}">{{ item.started_display }} ({{ item.instant_offset }})</td>
