@@ -168,6 +168,8 @@ def run_reprocess(
     ip_key: object = None,
     country_lookup: CountryLookup | None = None,
     geoip_required: bool = False,
+    bot_identity_path: Path | None = None,
+    bot_resolver: object = None,
 ) -> ReprocessResult:
     """Enrich stored rows from their approved read-only source file.
 
@@ -331,6 +333,16 @@ def run_reprocess(
         )
 
     policy = enrichment_policy(source.format_id, custom_format)
+    # P3: same transient-frame verification as the import path; the
+    # helper lives in the importer module (shared internal utility).
+    from app.db.importer import _maybe_bot_verifier as _reprocess_verifier
+
+    verifier, verify_warning = _reprocess_verifier(
+        db_path,
+        site_id=site_id,
+        identity_path=bot_identity_path,
+        resolver=bot_resolver,
+    )
     page_limit = max(1, min(batch_size, repositories.REPROCESS_PAGE_MAX))
     # Keyset merge-join state: stored rows are paged in byte_offset
     # order through short read transactions (no long-lived snapshot
@@ -383,6 +395,11 @@ def run_reprocess(
 
     def _flush(conn) -> None:
         nonlocal result
+        if verifier is not None and verifier.pending:
+            from app.db import bot_verify_cache as _verify_cache
+
+            _verify_cache.store_many(conn, verifier.pending)
+            verifier.pending.clear()
         for request_id, row_site, row_source, row_fp, values in pending_meta:
             repositories.update_request_metadata_guarded(
                 conn,
@@ -446,6 +463,13 @@ def run_reprocess(
                 result.rows_verified += 1
                 if isinstance(original, CapturedOriginal):
                     country = lookup.lookup(original.reveal())
+                    # P3: same transient-frame verification as imports.
+                    if verifier is not None:
+                        verifier.consider(
+                            item.user_agent,
+                            original.reveal(),
+                            str(stored["client_pseudonym"]),
+                        )
                 else:
                     country = CountryInfo(None, GEO_STATUS_UNKNOWN, None, None)
                 wanted = _metadata_tuple(item, policy, country)
@@ -504,7 +528,7 @@ def run_reprocess(
                     result.rows_skipped_foreign += 1
                 else:
                     result.rows_unparseable += 1
-        if pending_meta or pending_private:
+        if pending_meta or pending_private or (verifier is not None and verifier.pending):
             batch_index += 1
             with writer_transaction(db_path, lock_timeout_s=lock_timeout_s) as conn:
                 _flush(conn)
@@ -512,6 +536,9 @@ def run_reprocess(
                 after_batch(batch_index)
     except Exception as exc:  # noqa: BLE001 - partial batches stay, then re-raised
         failure = exc
+
+    if verifier is not None:
+        verifier.close()
 
     consumed = stream_report.consumed_sha256
     try:
@@ -534,6 +561,8 @@ def run_reprocess(
     result.source_changed = size_changed or content_mismatch
     result.consumed_sha256 = consumed
     warnings: list[str] = []
+    if verify_warning is not None:
+        warnings.append(verify_warning)
     if result.source_changed:
         warnings.append(REPROCESS_SOURCE_CHANGED)
     if content_mismatch:

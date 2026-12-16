@@ -525,7 +525,7 @@ def test_locale_keys_cover_all_product_strings():
     # Literal keys must all exist; trailing prefixes are dynamic
     # families covered member-by-member below (traffic buckets,
     # status classes, weekdays, comparison metrics).
-    dynamic = {"filter.class_", "overview.weekday_", "traffic."}
+    dynamic = {"filter.class_", "overview.weekday_", "traffic.", "bots.verify."}
     missing = sorted(key for key in _used_keys() if key not in catalog and key not in dynamic)
     assert missing == [], missing
     from app.analytics.service import TRAFFIC_BUCKETS
@@ -546,6 +546,9 @@ def test_locale_keys_cover_all_product_strings():
         "requests_per_hour",
     ):
         assert f"compare.metric_{metric}" in catalog, metric
+    for status in ("verified", "unverified", "check_unavailable"):
+        assert f"bots.verify.{status}" in catalog, status
+    assert "bots.verify.hint" in catalog
     # Variable-carried keys (detail/error states) resolve to fixed keys.
     for key in (
         "journeys.detail_not_found",

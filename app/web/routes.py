@@ -2107,6 +2107,8 @@ def _requests_context(request: Request, conn, params, ip_search_error: str | Non
         ip_banner = private_view.banner_key(key_code)
     else:
         ip_banner = None
+    # P3: shared badge helper, same numbers as the API explorer.
+    service.attach_bot_verification(conn, rows, request.app.state.rules)
     context.update(
         {
             "summary": summary,

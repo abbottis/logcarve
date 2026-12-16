@@ -142,8 +142,16 @@ class BotDetailResponse(BaseModel):
     limitations: list[str]
 
 
+class BotVerificationOut(BaseModel):
+    status: str
+    provider: str
+    method: str
+    checked_at: str
+
+
 class ExplorerRowOut(BaseModel):
     ts_utc: str
+    bot_verification: BotVerificationOut | None = None
     method: str
     path: str
     status: int

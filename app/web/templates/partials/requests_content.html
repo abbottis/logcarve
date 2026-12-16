@@ -122,6 +122,9 @@
                   {% if row.conflict %}
                   <div><dd><span class="badge badge-warning">{{ t("requests.conflict_signal") }}</span></dd></div>
                   {% endif %}
+                  {% if row.bot_verification %}
+                  <div><dd><span class="badge {% if row.bot_verification.status == "verified" %}badge-success{% elif row.bot_verification.status == "check_unavailable" %}badge-ghost{% else %}badge-warning{% endif %}" title="{{ t("bots.verify.hint") }}">{{ t("bots.verify." + row.bot_verification.status) }}: {{ row.bot_verification.provider }}</span> <span class="text-base-content/70">({{ row.bot_verification.method }}, {{ row.bot_verification.checked_at }})</span></dd></div>
+                  {% endif %}
                   {% if row.timing_available %}
                   <div><dt class="inline text-base-content/70">{{ t("requests.request_time") }}: </dt><dd class="inline tech">{{ row.request_time_ms }} ms</dd></div>
                   {% endif %}

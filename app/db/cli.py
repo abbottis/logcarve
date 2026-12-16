@@ -237,6 +237,7 @@ def cmd_import(args: argparse.Namespace) -> int:
                     capture_originals=args.capture_original_ips,
                     country_lookup=lookup,
                     geoip_required=args.geoip_required,
+                    bot_identity_path=Path(args.bot_identity) if args.bot_identity else None,
                 )
             except PrivateUnavailable as exc:
                 print(f"error: {exc.code}", file=sys.stderr)
@@ -356,6 +357,7 @@ def cmd_reprocess(args: argparse.Namespace) -> int:
                     capture_originals=args.capture_original_ips,
                     country_lookup=lookup,
                     geoip_required=args.geoip_required,
+                    bot_identity_path=Path(args.bot_identity) if args.bot_identity else None,
                 )
             except PrivateUnavailable as exc:
                 print(f"error: {exc.code}", file=sys.stderr)
@@ -732,10 +734,15 @@ def _apply_retention_all(
     conn, *, days: int, now: datetime
 ) -> tuple[int, dict[str, dict[str, int]]]:
     """Retention honoring per-site overrides; returns (total, per-site)."""
+    from app.db import bot_verify_cache as _verify_cache
     from app.db import site_settings
     from app.db.retention import apply_retention_for_site
 
     sites = [row[0] for row in conn.execute("SELECT id FROM sites ORDER BY id").fetchall()]
+    # P3: expired bot-verification verdicts are pruned with every
+    # retention run; unexpired rows keep their TTL semantics.
+    with conn:
+        _verify_cache.prune_expired(conn, now_iso=now.isoformat())
     if not sites:
         with conn:
             deleted = apply_retention(conn, days=days, now=now)
@@ -909,6 +916,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         help="Fail before any write when the country database is missing/unreadable",
     )
+    importer.add_argument(
+        "--bot-identity",
+        default=None,
+        help="Operator bot-identity JSON for verified-crawler checks (P3);"
+        " defaults to the shipped config/bot_identity.json",
+    )
     importer.set_defaults(func=cmd_import)
 
     reprocess = sub.add_parser(
@@ -966,6 +979,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help="Fail before any write when the country database is missing/unreadable",
+    )
+    reprocess.add_argument(
+        "--bot-identity",
+        default=None,
+        help="Operator bot-identity JSON for verified-crawler checks (P3);"
+        " defaults to the shipped config/bot_identity.json",
     )
     reprocess.set_defaults(func=cmd_reprocess)
 

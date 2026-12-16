@@ -1524,6 +1524,60 @@ def bot_detail(
     }
 
 
+def attach_bot_verification(
+    conn: sqlite3.Connection,
+    items: list[dict],
+    rules: list[Rule],
+) -> None:
+    """Attach per-row bot-verification badges from the P3 verdict cache.
+
+    Mutates ``items``: rows whose ``rule_id`` names a bot rule gain
+    ``bot_verification`` (``status/provider/method/checked_at``) when
+    an unexpired verdict exists for their pseudonym, else ``None``.
+    ``verified`` requires verdict ``verified`` AND provider agreement
+    with the claiming rule; a provider mismatch degrades to
+    ``unverified`` (contradiction, never proof of spoofing).
+    ``check_unavailable`` passes through unchanged. Missing table or
+    missing rule keeps the row badge-less.
+    """
+    from app.db import bot_verify_cache as _verify_cache
+
+    if not items:
+        return
+    now_iso = datetime.now(UTC).isoformat()
+    pseudonyms = sorted(
+        {str(item["client_pseudonym"]) for item in items if item.get("client_pseudonym")}
+    )
+    if not pseudonyms:
+        return
+    try:
+        cached = _verify_cache.get_many(conn, pseudonyms, now_iso=now_iso)
+    except Exception:  # noqa: BLE001 - verification never breaks analytics
+        return
+    providers = {rule.id: (rule.provider or "") for rule in rules}
+    for item in items:
+        item["bot_verification"] = None
+        rule_id = item.get("rule_id")
+        if not rule_id:
+            continue
+        entry = cached.get(str(item.get("client_pseudonym", "")))
+        if entry is None:
+            continue
+        claimed = str(providers.get(str(rule_id), "")).lower()
+        if entry["verdict"] == "verified" and entry["provider"] == claimed and claimed:
+            status = "verified"
+        elif entry["verdict"] == "check_unavailable":
+            status = "check_unavailable"
+        else:
+            status = "unverified"
+        item["bot_verification"] = {
+            "status": status,
+            "provider": entry["provider"],
+            "method": entry["method"],
+            "checked_at": entry["checked_at"],
+        }
+
+
 def request_explorer(
     conn: sqlite3.Connection, query: ExplorerQuery, rules: list[Rule]
 ) -> dict[str, object]:
@@ -1537,6 +1591,7 @@ def request_explorer(
     clf = _classifier_for(query.filt, rules)
     assert clf is not None
     items, total = queries.request_rows(conn, query, clf)
+    attach_bot_verification(conn, items, rules)
     return {
         "site_id": query.filt.site_id,
         "time_range": _window_dict(query.filt),
