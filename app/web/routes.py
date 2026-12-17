@@ -8,6 +8,7 @@ tokens never do. The login form posts JSON to the existing
 Every log-derived value renders through Jinja2 autoescaping.
 """
 
+import json
 import math
 import re
 from dataclasses import asdict
@@ -492,6 +493,7 @@ def _canonical_query(params, site: str) -> dict[str, object]:
     query["offset"] = params["offset"]
     if params["bucket"] is not None:
         query["bucket"] = params["bucket"]
+    query.update(_lang_query())
     return query
 
 
@@ -531,6 +533,20 @@ MATCHER_KEYS = (
 )
 
 
+def _lang_query() -> dict[str, str]:
+    """Active non-English UI locale for shared navigation URLs.
+
+    The ``lc_lang`` cookie is the primary persistence, but side-nav
+    links, canonical URLs and HX-Push-Url targets must not silently drop
+    an active non-English choice when the cookie is ineffective in the
+    visitor's environment (Secure cookie over plain HTTP, cleared
+    cookies, ...). English stays implicit so default URLs — and every
+    existing English test expectation — are byte-identical.
+    """
+    locale = current_locale()
+    return {"lang": locale} if locale != "en" else {}
+
+
 def _matcher_query(params) -> dict[str, object]:
     """Non-empty global matchers, shared by navigation and page URLs."""
     return {
@@ -554,6 +570,7 @@ def _nav_query(params, site: str) -> str:
         "to": params["window"].time_to.isoformat(),
         "tz": params["tz_name"],
     }
+    query.update(_lang_query())
     if params["source"] is not None:
         query["source"] = params["source"]
     query.update(_matcher_query(params))
@@ -2210,6 +2227,7 @@ def _optional_nav_query(request: Request) -> str:
     if params["source"] is not None:
         query["source"] = params["source"]
     query.update(_matcher_query(params))
+    query.update(_lang_query())
     return "?" + urlencode(query)
 
 
@@ -3165,6 +3183,7 @@ async def settings_ip_display_update(request: Request):
     if nav_params["source"] is not None:
         return_target["source"] = nav_params["source"]
     return_target.update(_matcher_query(nav_params))
+    return_target.update(_lang_query())
     return RedirectResponse(url="/settings?" + urlencode(return_target), status_code=303)
 
 
@@ -3363,7 +3382,126 @@ async def settings_ai_update(request: Request):
     if nav_params["source"] is not None:
         return_target["source"] = nav_params["source"]
     return_target.update(_matcher_query(nav_params))
+    return_target.update(_lang_query())
     return RedirectResponse(url="/settings?" + urlencode(return_target), status_code=303)
+
+
+#: Small cap for the admin model-list JSON body (provider, optional
+#: typed key, optional workspace ID). The dashboard posts plain small
+#: JSON; anything larger is rejected before parsing.
+MODELS_BODY_MAX_BYTES = 4 * 1024
+
+
+@router.post("/settings/ai/models", response_class=JSONResponse)
+async def settings_ai_models(request: Request):
+    """List one provider's models through the product server.
+
+    ADR 0004 update 2026-12-17: after a key is entered in Assistant
+    settings, the operator may fetch that provider's model list and
+    pick from it. Local-admin session + CSRF header only; analytics
+    Bearer [REDACTED] never authorize this, and the route is not part of
+    the external API. The bounded JSON body carries the provider, an
+    optional typed (unsaved) key and the optional Anthropic workspace
+    ID. Key precedence mirrors dispatch resolution (typed input, then
+    the stored encrypted key, then operator env fallback; a stored row
+    stays authoritative). Exactly one allowlisted native HTTPS GET
+    runs; the answer offers only catalog-allowlisted models in catalog
+    order. Failures return a fixed safe message and keep the static
+    catalog; nothing here spends budget or creates an allowance, and
+    keys never enter logs, errors or responses.
+    """
+    from app.api.deps import require_csrf
+
+    session = _session_or_none(request)
+    if session is None:
+        return JSONResponse({"error": t("error.auth_required")}, status_code=401)
+    if require_csrf(request, session, request.state.request_id) is not None:
+        return JSONResponse({"error": t("error.csrf_required")}, status_code=403)
+    try:
+        raw_body = await request.body()
+    except Exception:  # noqa: BLE001 - unreadable body fails closed
+        return JSONResponse({"error": t("error.bad_params")}, status_code=400)
+    if len(raw_body) > MODELS_BODY_MAX_BYTES:
+        return JSONResponse({"error": t("error.bad_params")}, status_code=400)
+    try:
+        body = json.loads(raw_body.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return JSONResponse({"error": t("error.bad_params")}, status_code=400)
+    if not isinstance(body, dict):
+        return JSONResponse({"error": t("error.bad_params")}, status_code=400)
+
+    from app.ai import catalog as ai_catalog
+    from app.ai import model_listing as ai_listing
+    from app.ai import settings_store as ai_settings_store
+    from app.ai.providers.base import ProviderError as _ProviderError
+
+    provider = body.get("provider")
+    if not isinstance(provider, str) or provider not in ai_catalog.provider_ids():
+        return JSONResponse({"error": t("error.bad_params")}, status_code=400)
+    typed_key = body.get("key", "")
+    if not isinstance(typed_key, str):
+        return JSONResponse({"error": t("error.bad_params")}, status_code=400)
+    typed_key = typed_key.strip()
+    if len(typed_key) > ai_settings_store.KEY_MAX_CHARS:
+        return JSONResponse({"error": t("error.bad_params")}, status_code=400)
+    workspace_id = body.get("workspace_id", "")
+    if not isinstance(workspace_id, str):
+        return JSONResponse({"error": t("error.bad_params")}, status_code=400)
+    workspace_id = workspace_id.strip()
+    if provider != "anthropic" and workspace_id:
+        return JSONResponse({"error": t("error.bad_params")}, status_code=400)
+    if len(workspace_id) > ai_settings_store.WORKSPACE_MAX_CHARS:
+        return JSONResponse({"error": t("error.bad_params")}, status_code=400)
+    if workspace_id:
+        try:
+            from app.ai.providers import anthropic_messages
+            from app.ai.providers.base import ProviderError as _WorkspaceError
+
+            anthropic_messages.validate_workspace_id(workspace_id)
+        except (_WorkspaceError, ValueError, TypeError):
+            return JSONResponse({"error": t("error.bad_params")}, status_code=400)
+
+    settings = load_settings()
+    secret = typed_key
+    if not secret:
+        # Same precedence as dispatch (see app/ai/effective.py): a
+        # stored row is authoritative for its provider; the operator
+        # env fallback applies only when no stored row exists.
+        try:
+            with read_store(request) as conn:
+                stored_blob = ai_settings_store.get_setting(
+                    conn, ai_settings_store.KEY_SETTING_PREFIX + provider
+                )
+        except Exception:  # noqa: BLE001 - unreadable store fails closed
+            return JSONResponse({"error": t("settings.ai_key_error")}, status_code=400)
+        if stored_blob is not None:
+            try:
+                settings_key = ai_settings_store.require_settings_key(settings.ai_settings_key)
+            except ai_settings_store.SettingsStoreError:
+                return JSONResponse({"error": t("settings.ai_key_error")}, status_code=400)
+            try:
+                secret = ai_settings_store.decrypt_provider_key(
+                    provider, stored_blob, key=settings_key
+                )
+            except ai_settings_store.SettingsStoreError:
+                return JSONResponse({"error": t("settings.ai_key_error")}, status_code=400)
+        else:
+            from app.ai import effective as ai_effective
+
+            candidate = ai_effective.provider_env_key(settings, provider)
+            if candidate:
+                secret = candidate
+    if not secret:
+        return JSONResponse({"error": t("settings.ai_models_no_key")}, status_code=400)
+    try:
+        candidates = ai_listing.fetch_models(provider, secret, workspace_id=workspace_id or None)
+    except _ProviderError:
+        return JSONResponse({"error": t("settings.ai_models_failed")}, status_code=502)
+    try:
+        models = ai_listing.approved_models(provider, candidates)
+    except _ProviderError:
+        return JSONResponse({"error": t("error.bad_params")}, status_code=400)
+    return JSONResponse({"provider": provider, "models": models})
 
 
 @router.post("/requests/ip-search", response_class=HTMLResponse)
@@ -3451,6 +3589,7 @@ async def requests_ip_search(request: Request):
     target["limit"] = params["limit"]
     target["offset"] = 0
     target["sort"] = sort
+    target.update(_lang_query())
     return RedirectResponse(url="/requests?" + urlencode(target), status_code=303)
 
 

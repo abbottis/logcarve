@@ -303,20 +303,8 @@ def resolve(db_path: Path, base) -> EffectiveAISettings:
             key_error = True
             secret = ""
     else:
-        env_name = settings_store.PROVIDER_ENV_KEYS.get(provider, "")
-        candidate = ""
-        if env_name:
-            raw = getattr(base, _ENV_ATTR.get(provider, ""), None)
-            if raw is None:
-                import os
-
-                candidate = os.environ.get(env_name, "")
-            else:
-                get_secret = getattr(raw, "get_secret_value", None)
-                candidate = get_secret() if callable(get_secret) else raw
-                if not isinstance(candidate, str):
-                    candidate = ""
-        if isinstance(candidate, str) and candidate:
+        candidate = provider_env_key(base, provider)
+        if candidate:
             secret = candidate
             source = "env"
 
@@ -393,6 +381,27 @@ _ENV_ATTR = {
     "gemini": "gemini_api_key",
     "anthropic": "anthropic_api_key",
 }
+
+
+def provider_env_key(base, provider: str) -> str:
+    """Operator-managed key for one provider, or ``""`` when absent.
+
+    Single source for the env fallback order shared by dispatch
+    resolution and the settings model listing: the operator config
+    value first, then the process environment. Unknown providers
+    yield ``""``; key material is returned, never logged.
+    """
+    import os as _os
+
+    attr = _ENV_ATTR.get(provider)
+    raw = getattr(base, attr, None) if attr else None
+    if raw is None:
+        env_name = settings_store.PROVIDER_ENV_KEYS.get(provider, "")
+        candidate = _os.environ.get(env_name, "") if env_name else ""
+    else:
+        get_secret = getattr(raw, "get_secret_value", None)
+        candidate = get_secret() if callable(get_secret) else raw
+    return candidate if isinstance(candidate, str) and candidate else ""
 
 
 def key_statuses(db_path: Path, base) -> dict:

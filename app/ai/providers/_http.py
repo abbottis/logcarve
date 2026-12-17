@@ -1,4 +1,4 @@
-"""Shared stdlib HTTPS POST helper for native provider adapters.
+"""Shared stdlib HTTPS helpers for native provider adapters.
 
 One exact allowlisted URL per call, TLS with redirect refusal, no
 retries, bounded response bytes. The socket timeout bounds each read;
@@ -42,6 +42,45 @@ def post_json(
     if len(body) > max_wire_bytes:
         raise ProviderError("The provider dispatch exceeds its bound.")
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    factory = opener_factory or _default_opener
+    opener = factory(ssl.create_default_context())
+    try:
+        with opener.open(request, timeout=timeout_s) as response:
+            raw = response.read(max_response_bytes + 1)
+    except urllib.error.HTTPError as exc:
+        raise ProviderError(f"The provider refused the request ({exc.code}).") from exc
+    except (urllib.error.URLError, ssl.SSLError, TimeoutError) as exc:
+        raise ProviderTimeout("The provider did not answer in time.") from exc
+    except ProviderError:
+        raise
+    except Exception as exc:
+        raise ProviderError("The provider request failed.") from exc
+    if len(raw) > max_response_bytes:
+        raise ProviderError("The provider response exceeds its bound.")
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except ValueError as exc:
+        raise ProviderError("The provider answer is malformed.") from exc
+    if not isinstance(payload, dict):
+        raise ProviderError("The provider answer is malformed.")
+    return payload
+
+
+def get_json(
+    *,
+    url: str,
+    headers: dict,
+    timeout_s: float,
+    max_response_bytes: int,
+    opener_factory: Callable | None = None,
+) -> dict:
+    """GET exactly one allowlisted URL and parse one JSON object body.
+
+    Same guarantees as :func:`post_json` (TLS, redirect refusal, no
+    retries, bounded bytes, key-free errors); used for read-only model
+    listing, never for inference.
+    """
+    request = urllib.request.Request(url, headers=headers, method="GET")
     factory = opener_factory or _default_opener
     opener = factory(ssl.create_default_context())
     try:

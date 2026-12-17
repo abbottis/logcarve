@@ -99,13 +99,14 @@
           <label class="label py-1" for="f-ai-model"><span class="label-text">{{ t("settings.ai_model") }}</span></label>
           <select id="f-ai-model" name="ai_model" class="select select-bordered select-sm">
             {% for entry in ai_providers %}
-            <optgroup label="{{ entry.label }}">
+            <optgroup label="{{ entry.label }}" data-provider="{{ entry.id }}">
               {% for candidate in entry.models %}
               <option value="{{ candidate }}" {% if entry.selected and candidate == ai_model %}selected{% endif %}>{{ candidate }}</option>
               {% endfor %}
             </optgroup>
             {% endfor %}
           </select>
+          <p class="mt-1 text-sm text-base-content/70">{{ t("settings.ai_models_note") }}</p>
         </div>
         <div class="form-control">
           <label class="label py-1" for="f-ai-policy"><span class="label-text">{{ t("settings.ai_policy") }}</span></label>
@@ -136,6 +137,10 @@
           <label class="label py-1" for="f-ai-key-{{ entry.id }}"><span class="label-text">{{ t("settings.ai_key_new", provider=entry.label) }}</span></label>
           <input id="f-ai-key-{{ entry.id }}" name="ai_key_{{ entry.id }}" type="password" maxlength="512" value="" class="input input-bordered input-sm tech" autocomplete="new-password">
           <p class="mt-1 text-sm text-base-content/70">{% if entry.key_state == "stored" %}{{ t("settings.ai_key_configured") }}{% elif entry.key_state == "stored_unreadable" %}{{ t("settings.ai_key_unreadable") }}{% elif entry.key_state == "env" %}{{ t("settings.ai_key_env_managed") }}{% else %}{{ t("settings.ai_key_missing") }}{% endif %}</p>
+          <div class="mt-1 flex flex-wrap items-center gap-2">
+            <button type="button" class="btn btn-outline btn-sm" data-models-load data-provider="{{ entry.id }}" data-models-url="/settings/ai/models" data-key-input="f-ai-key-{{ entry.id }}" data-status="ai-models-status-{{ entry.id }}" data-loaded-template="{{ t("settings.ai_models_loaded") }}" data-failed="{{ t("settings.ai_models_failed") }}">{{ t("settings.ai_models_load") }}</button>
+            <p id="ai-models-status-{{ entry.id }}" class="text-sm text-base-content/70" role="status"></p>
+          </div>
           <label class="label cursor-pointer justify-start gap-3 py-1 settings-check" for="f-ai-remove-{{ entry.id }}">
             <input id="f-ai-remove-{{ entry.id }}" name="ai_remove_key_{{ entry.id }}" type="checkbox" value="1" class="checkbox checkbox-sm">
             <span class="label-text">{{ t("settings.ai_key_remove") }}</span>

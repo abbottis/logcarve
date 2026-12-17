@@ -61,8 +61,9 @@
         </label>
         <label class="form-control">
           <span class="label-text">{{ t("sites.field_timezone") }}</span>
-          <input type="text" name="timezone" value="UTC" required maxlength="64" autocomplete="off" class="input input-bordered input-sm">
+          <input type="text" name="timezone" value="UTC" required maxlength="64" autocomplete="off" class="input input-bordered input-sm" aria-describedby="src-tz-hint">
         </label>
+        <p id="src-tz-hint" class="text-xs text-base-content/70">{{ t("sites.timezone_hint") }}</p>
         <label class="form-control">
           <span class="label-text">{{ t("sites.field_retention") }}</span>
           <input type="text" name="retention_days" maxlength="5" autocomplete="off" class="input input-bordered input-sm" aria-describedby="src-ret-hint">
@@ -127,8 +128,9 @@
             </label>
             <label class="form-control">
               <span class="label-text">{{ t("sites.field_timezone") }}</span>
-              <input type="text" name="timezone" value="{{ site.timezone }}" required maxlength="64" autocomplete="off" class="input input-bordered input-sm">
+              <input type="text" name="timezone" value="{{ site.timezone }}" required maxlength="64" autocomplete="off" class="input input-bordered input-sm" aria-describedby="src-tz-hint-{{ site.id }}">
             </label>
+            <p id="src-tz-hint-{{ site.id }}" class="text-xs text-base-content/70">{{ t("sites.timezone_hint") }}</p>
             <label class="form-control">
               <span class="label-text">{{ t("sites.field_retention") }}</span>
               <input type="text" name="retention_days" value="{{ site.retention_days }}" maxlength="5" autocomplete="off" class="input input-bordered input-sm" aria-describedby="src-ret-hint-{{ site.id }}">

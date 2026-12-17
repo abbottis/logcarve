@@ -31,6 +31,11 @@ class ProviderEntry:
     tier: str
     models: tuple = field(default_factory=tuple)
     default_model: str = ""
+    #: Exact native HTTPS path for read-only model listing on the same
+    #: host/port (ADR 0004 update 2026-12-17). Part of the fixed native
+    #: endpoint allowlist: listing may only target host/port plus this
+    #: path, never a configured or derived URL.
+    list_path: str = ""
 
 
 CATALOG: dict[str, ProviderEntry] = {
@@ -40,6 +45,7 @@ CATALOG: dict[str, ProviderEntry] = {
         endpoint_host="api.meta.ai",
         endpoint_port=443,
         endpoint_path="/v1/responses",
+        list_path="/v1/models",
         tier="standard",
         models=(
             ModelEntry(
@@ -56,6 +62,7 @@ CATALOG: dict[str, ProviderEntry] = {
         endpoint_host="api.openai.com",
         endpoint_port=443,
         endpoint_path="/v1/responses",
+        list_path="/v1/models",
         tier="standard",
         models=(
             ModelEntry(
@@ -72,6 +79,7 @@ CATALOG: dict[str, ProviderEntry] = {
         endpoint_host="generativelanguage.googleapis.com",
         endpoint_port=443,
         endpoint_path="/v1beta/models",
+        list_path="/v1beta/models",
         tier="paid",
         models=(
             ModelEntry(
@@ -88,6 +96,7 @@ CATALOG: dict[str, ProviderEntry] = {
         endpoint_host="api.anthropic.com",
         endpoint_port=443,
         endpoint_path="/v1/messages",
+        list_path="/v1/models",
         tier="api",
         models=(
             ModelEntry(
