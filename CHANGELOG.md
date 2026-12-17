@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2026-12-17 — v0.1.3 (no migration)
+
+- Header controls: the language and theme dropdowns now share one nowrap group, so both sit side by side in a single row instead of stacking vertically; only the "Apply language" button may wrap below on very narrow viewports (no horizontal overflow). The language select keeps its comfortable height, the theme select stays `select-sm`. No behavior change: same GET language form, same session/CSRF logout, theme select still nameless.
+
 ### 2026-12-17 — v0.1.2 (no migration)
 
 - Language choice persists: side-nav links, canonical URLs, HX-Push-Url targets and settings POST redirects now carry a non-English `?lang=` (English stays implicit, so default URLs are byte-identical); the `lc_lang` cookie remains the primary store. Header language dropdown enlarged from `select-sm` to a comfortable size. Regression tests: unit (`_lang_query`), integration (nav/canonical carry `lang=de`, English unchanged) and a repeatable Playwright test (select German → nav click → cookie-cleared reload stays German).
