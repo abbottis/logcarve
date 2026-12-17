@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 2026-12-17 — v0.1.2 (no migration)
+
+- Language choice persists: side-nav links, canonical URLs, HX-Push-Url targets and settings POST redirects now carry a non-English `?lang=` (English stays implicit, so default URLs are byte-identical); the `lc_lang` cookie remains the primary store. Header language dropdown enlarged from `select-sm` to a comfortable size. Regression tests: unit (`_lang_query`), integration (nav/canonical carry `lang=de`, English unchanged) and a repeatable Playwright test (select German → nav click → cookie-cleared reload stays German).
+- Data Sources timezone help: both site timezone fields show a hint (`sites.timezone_hint` in all five catalogs with parity) naming the IANA `Region/City` format, UTC as the default, and that non-UTC zones only change display, never stored data. Validation unchanged (unknown zones still 400).
+- Assistant model listing: after entering a provider key, Settings offers a per-provider "Load models" button hitting the new session+CSRF-protected `POST /settings/ai/models`. The server makes exactly one allowlisted native HTTPS GET per provider (Meta/OpenAI `GET /v1/models`, Gemini native `GET /v1beta/models`, Anthropic `GET /v1/models`; ADR 0004 update 2026-12-17), keyed by the typed key, the stored encrypted key or the operator env fallback — identical precedence to dispatch. Only catalog-allowlisted models are ever returned or saved; failures keep the static catalog with an honest note. No budget spent, no allowance created, keys never logged/echoed/exported. Never part of the external token API (analytics Bearer [REDACTED] get 401).
+- Review: read-only security pass over the diff (two findings fixed: config-file key source honored via shared `provider_env_key`, workspace shape validated like the save path); independent second review before production use still recommended (QA-01).
+- Evidence: full `tests/unit` + `tests/integration` PASS (see `docs/verification.md`); `ruff check` + `ruff format --check` clean; `npm run check:external` clean; Gitleaks 8.30.1 tree + full-history redacted, exactly the 3 reviewed false positives, adjudication PASS. E2E BLOCKED in the local sandbox (browser exits 127); covered by CI.
+
 ### 2026-12-16 — v0.1.1 (fixes only, no migration)
 
 - Playwright E2E green in CI for the first time (**58 passed**): new `e2e` job with full Chromium (OS sandbox stays engaged, no `--no-sandbox`) plus the locked Node asset build (`npm ci`, `npm run build`, `check:external`) before the suite. Root causes fixed: git-ignored built assets (`static/js/*`, `static/fonts/*`) missing in fresh checkouts (every script 404'd as JSON, Chromium refused execution); missing favicon (single 404 per test) — now an inline data-URI favicon in `base.html`, keeping the inlined-icons contract; `name="Apply"` substring collision with the localized "Apply language" button — E2E selectors use `exact=True` (test-side, no product change).

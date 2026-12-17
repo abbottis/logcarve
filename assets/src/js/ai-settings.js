@@ -55,6 +55,7 @@
     }
 
     provider.addEventListener("change", sync);
+    wireModelLoading(model, workspace);
     // Bind the initial identity without altering saved values.
     if (identity && !identity.value) {
       identity.value = provider.value;
@@ -64,4 +65,86 @@
       guide.textContent = current.getAttribute("data-guidance") || "";
     }
   });
+
+  /* Server-side model listing (ADR 0004 update 2026-12-17). Each
+   * provider key block offers a "Load models" button: the typed key
+   * (or, when the field is empty, the saved key) is sent to the
+   * session/CSRF-protected listing endpoint for exactly one read-only
+   * provider call, and the provider's option group is rebuilt from
+   * the approved answer. Without JS the static catalog still saves.
+   * Password inputs are read, never written; keys never reach the DOM
+   * beyond the request body. */
+  function wireModelLoading(model, workspace) {
+    var buttons = document.querySelectorAll("[data-models-load]");
+    if (!buttons.length || !model || !window.LogcarveCSRF) return;
+    Array.prototype.forEach.call(buttons, function (btn) {
+      btn.addEventListener("click", function () {
+        loadModels(btn, model, workspace);
+      });
+    });
+  }
+
+  function loadModels(btn, model, workspace) {
+    var provider = btn.getAttribute("data-provider") || "";
+    var status = document.getElementById(btn.getAttribute("data-status") || "");
+    var failed = btn.getAttribute("data-failed") || "Model list unavailable.";
+    var keyInput = document.getElementById(btn.getAttribute("data-key-input") || "");
+    if (!provider) return;
+    var payload = { provider: provider, key: keyInput ? keyInput.value : "" };
+    if (provider === "anthropic" && workspace && workspace.value) {
+      payload.workspace_id = workspace.value;
+    }
+    btn.disabled = true;
+    if (status) status.textContent = "";
+    window.LogcarveCSRF.postJson(
+      btn.getAttribute("data-models-url") || "/settings/ai/models",
+      payload,
+    )
+      .then(function (response) {
+        return response
+          .json()
+          .then(function (data) {
+            return { ok: response.ok, data: data };
+          })
+          .catch(function () {
+            return { ok: false, data: null };
+          });
+      })
+      .then(function (result) {
+        btn.disabled = false;
+        if (!result.ok || !result.data || !Array.isArray(result.data.models)) {
+          if (status) {
+            status.textContent = (result.data && result.data.error) || failed;
+          }
+          return;
+        }
+        var group = model.querySelector('optgroup[data-provider="' + provider + '"]');
+        if (!group) {
+          if (status) status.textContent = failed;
+          return;
+        }
+        var keep = model.value;
+        while (group.firstChild) group.removeChild(group.firstChild);
+        result.data.models.forEach(function (id) {
+          var opt = document.createElement("option");
+          opt.value = id;
+          opt.textContent = id;
+          group.appendChild(opt);
+        });
+        var available = result.data.models.indexOf(keep) !== -1 ? keep : result.data.models[0];
+        if (available) model.value = available;
+        if (status) {
+          if (!result.data.models.length) {
+            status.textContent = failed;
+          } else {
+            var template = btn.getAttribute("data-loaded-template") || "{count}";
+            status.textContent = template.replace("{count}", String(result.data.models.length));
+          }
+        }
+      })
+      .catch(function () {
+        btn.disabled = false;
+        if (status) status.textContent = failed;
+      });
+  }
 })();

@@ -42,6 +42,10 @@ History stays in [verification](verification.md); scope history stays in
   Details in [verification](verification.md).
 - Release: **v0.1.1** ([release](https://github.com/abbottis/logcarve/releases/tag/v0.1.1),
   PR #6 squash-merged to `main` as `be276b7`).
+- Release: **v0.1.2** (language persistence, Data Sources timezone
+  help, server-side Assistant model listing; no migration, schema
+  stays **14**) — full local evidence in [verification](verification.md);
+  tag `v0.1.2` with its GitHub release.
 - Last application test evidence: successful Linux GitHub CI main
   [run 49903436558](https://github.com/abbottis/logcarve/actions/runs/49903436558)
   (conclusion success) — `checks`: **1618** PASS (`tests/unit` +

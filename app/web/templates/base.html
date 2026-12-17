@@ -46,11 +46,11 @@
           {% include "icons/menu.svg" %}
         </button>
         <a href="/" class="brand-home inline-flex min-w-0 items-center" aria-label="{{ t("app.name") }}"><span class="sr-only">{{ t("app.name") }}</span>{% include "partials/brand_wordmark.html" %}</a>
-        <div class="ms-auto flex items-center gap-1">
-          <form method="get" action="{{ request.url.path }}" class="flex items-center gap-1" data-lang-form aria-label="{{ t("locale.choice") }}">
+        <div class="ms-auto flex flex-wrap items-center gap-1">
+          <form method="get" action="{{ request.url.path }}" class="flex flex-wrap items-center gap-1" data-lang-form aria-label="{{ t("locale.choice") }}">
             {# Scope is merged at submit time by prefs.js so the filter bar keeps exactly one of each control name. #}
             <label class="sr-only" for="lang-select">{{ t("locale.choice") }}</label>
-            <select id="lang-select" name="lang" class="select select-bordered select-sm" data-lang-select>
+            <select id="lang-select" name="lang" class="select select-bordered min-w-36" data-lang-select>
               {% for loc in supported_locales | default([]) %}<option value="{{ loc.code }}" {% if loc.code == (locale | default('en', true)) %}selected{% endif %}>{{ loc.label }}</option>{% endfor %}
             </select>
             <button type="submit" class="btn btn-ghost btn-sm">{{ t("locale.apply") }}</button>

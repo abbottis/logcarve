@@ -369,6 +369,9 @@ def test_settings_and_sources_views(web):
     assert "SecretStr" not in settings and "api_key" not in settings
     sources = client.get("/data-sources").text
     assert "example-combined" in sources
+    assert "IANA name such as Europe/Berlin" in sources
+    assert "sites.timezone_hint" not in sources
+    assert 'aria-describedby="src-tz-hint"' in sources
     assert "completed" in sources
     assert "allowed_root" not in sources
     assert "python -m app.db.cli" in sources

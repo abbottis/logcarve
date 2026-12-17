@@ -75,3 +75,40 @@ URLs). Affected criteria: AI-05/AI-07, COST-01/02, PRIV-01/02.
 - Live runs use owner-supplied keys with real runs pending coordinator;
   prior "no owner key" wording is superseded. Historical model choices
   above are preserved as history.
+
+## Update 2026-12-17 — Server-side model listing (owner-authorized)
+
+Owner request 2026-12-17: after entering a provider key in Assistant
+settings, the operator may fetch the provider's model list through the
+product server so the model can be chosen from a list. Authorizes only
+the four exact native HTTPS list endpoints below (the fixed native
+endpoint allowlist stays the only permitted provider surface; no
+arbitrary or configurable URLs). Listing is local-admin session +
+CSRF only, never part of the external token API; the key used is the
+typed-but-unsaved input or the stored encrypted key, never logged,
+echoed or persisted by the listing call. Only catalog-allowlisted
+models (verified pricing, `catalog.validate_pair`) are ever offered or
+saved; provider responses otherwise only reorder/confirm. Any
+transport or parse failure keeps the static catalog with an honest
+note and spends no budget.
+
+- Meta `GET https://api.meta.ai/v1/models` (Bearer) —
+  `{object: "list", data: [{id, ...}]}` (dev.meta.ai Model API
+  reference, "List models", verified 2026-12-17).
+- OpenAI `GET https://api.openai.com/v1/models` (Bearer) —
+  `{object: "list", data: [{id, ...}]}` (OpenAPI spec, `listModels`,
+  verified 2026-12-17 via Context7).
+- Gemini native `GET https://generativelanguage.googleapis.com/v1beta/models`
+  (`x-goog-api-key` header, same as the inference transport) —
+  native `models.list` shape with `name: models/{model}` /
+  `baseModelId` (Gemini API reference, "Listing models", verified
+  2026-12-17). Only first-page entries are used; pagination beyond
+  the bound is honestly ignored.
+- Anthropic `GET https://api.anthropic.com/v1/models`
+  (`Authorization: Bearer` + `anthropic-version`, mirroring the
+  product's verified Messages transport, plus workspace header when
+  set) — paginated `{data: [{id, ...}]}` (Python SDK `Models.list`,
+  verified 2026-12-17 via Context7).
+
+Affected criteria: AI-05/AI-06 (provider/model selection), PRIV-01
+(key discipline), UI-02 (settings flow).
