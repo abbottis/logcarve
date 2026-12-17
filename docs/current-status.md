@@ -46,13 +46,20 @@ History stays in [verification](verification.md); scope history stays in
   help, server-side Assistant model listing; no migration, schema
   stays **14**) — full local evidence in [verification](verification.md);
   tag `v0.1.2` with its GitHub release.
+- Release: **v0.1.3** (header language/theme dropdowns side by side;
+  no migration, schema stays **14**) — evidence in
+  [verification](verification.md); PR #10 squash-merged to `main` as
+  `81ed064`, tag `v0.1.3` with its GitHub release.
 - Last application test evidence: successful Linux GitHub CI main
-  [run 49903436558](https://github.com/abbottis/logcarve/actions/runs/49903436558)
-  (conclusion success) — `checks`: **1618** PASS (`tests/unit` +
-  `tests/integration`, zero failures, Ruff/format/lockfile gates
-  PASS), `e2e`: **58** PASS (full Chromium, OS sandbox engaged).
-  Local `tests/unit/test_alerts.py` + `tests/integration/test_alerting.py`:
-  **16** PASS. Gitleaks 8.30.1 tree + full-history scan, redacted;
+  [run 50041940849](https://github.com/abbottis/logcarve/actions/runs/50041940849)
+  (conclusion success, merge commit `81ed064` = v0.1.3) — `checks`:
+  success, `e2e`: success (full Chromium, OS sandbox engaged).
+  Local header-related integration
+  (`tests/integration/test_web_corrections.py` +
+  `tests/integration/test_parity_t4c_web.py`): **49** PASS.
+  Previous full evidence (v0.1.2 era,
+  [run 49903436558](https://github.com/abbottis/logcarve/actions/runs/49903436558)):
+  `checks` **1618** PASS, `e2e` **58** PASS, Gitleaks 8.30.1 with
   exactly the 3 reviewed false positives — adjudication PASS.
 - Secret scan: Gitleaks 8.28.0 tree + full-history scan, redacted;
   **3** findings, all previously reviewed false positives
